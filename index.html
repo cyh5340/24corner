@@ -466,7 +466,7 @@ scene.children.slice(HT0).forEach(o=>{o.position.x=1.95-o.position.x;o.position.
 const HOOD=new THREE.Group();HOOD.position.set(-5.23,1.07,-3.8);scene.add(HOOD);
 {const hm=new THREE.MeshStandardMaterial({color:'#dff3ff',transparent:true,opacity:.42,roughness:.05,side:THREE.DoubleSide}),m=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.56,20,1,true,Math.PI/2,Math.PI),hm);
   m.rotation.x=Math.PI/2;m.position.x=.28;HOOD.add(m);[-.28,.28].forEach(z=>{const e=new THREE.Mesh(new THREE.CircleGeometry(.28,20,0,Math.PI),hm);e.position.set(.28,0,z);HOOD.add(e)});B(.03,.03,.5,'#8d989f',.57,0,0,HOOD)}
-hit({seat:1,n:'座位'},2.1,4.35,3.4,1.3,1.1);
+hit({counter:1,n:'櫃台'},-5,1.25,1.1,1.5,4.6);hit({seat:1,n:'座位'},2.1,4.35,3.4,1.3,1.1);
 const mag=CATS[5];B(3,.9,.12,'#d7dce0',-2.1,0,4.84);
 [.15,.45,.75].forEach((y,t)=>{B(3,.03,.3,'#cfd5da',-2.1,y,4.66);for(let k=0;k<7;k++){const it=mag.items[t?2+(k+t*2)%5:k%2];const m=B(.36,t?.4:.3,.03,it.c,-3.39+k*.43,y+.03,4.68);m.rotation.x=.35;m.userData.it=it;m.userData.t=t;mag.meshes.push(m)}});
 hit(mag,-2.1,4.68,3.1,1.2,.5); // window seats, clickable in customer mode
@@ -781,9 +781,9 @@ function updSeats(){const h=seats.map((c,i)=>c?`<div class="line"><span class="n
 $('#seats').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!running)return;const c=seats[+b.dataset.s];if(!c||c.state!=='sit')return;
   clerk.say('不好意思，用餐限時30分鐘喔',2.2);if(gmin-c.sat>=30)c.say('好啦好啦…',1.8);else{c.say('我才剛坐下欸！',2);rep=clamp(rep-.25,0,5)}c.standUp()});
 const ray=new THREE.Raycaster(),mp=new THREE.Vector2();let hitP=null;
-function hitAt(e){const r=canvas.getBoundingClientRect();mp.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mp,cam);const hs=ray.intersectObjects(hits),h=hs.find(x=>{const c=x.object.userData.cat;return c.hot||c.seat||c.kiosk||c.self})||hs[0];hitP=h&&h.point;return h&&h.object.userData.cat}
-canvas.addEventListener('pointerdown',e=>{const c=hitAt(e);if(mode==='cust'){const w=running&&player&&whoAt();if(w){talkTo(w);return}if(c&&running&&player){if(c.kiosk||c.self)goSpot(c);else if(c.hot){const i=player.owned.findIndex(o=>o.st==='dry');if(i<0)toast(player.owned.some(o=>o.st==='soak')?'泡麵已經在泡了 · Already steeping':'熱水機：先買杯麵或碗麵再來 · Buy cup or bowl noodles first');else waterFor(i)}
-    else if(c.seat){let i=player.owned.findIndex(o=>o.st==='ready');if(i<0)i=player.owned.findIndex(o=>o.st==='soak');if(i<0)toast(player.owned.length?'先去熱水機加水，泡好再來坐 · Add hot water first':'先買吃的再來坐 · Buy something to eat first');else eatAt(i)}else goShelf(c,hitP)}else if(running&&player)walkTo();return}if(c){if(clerk.job)toast('店員正在忙 · The clerk is busy');else if(!c.back&&c.stock<c.max)toast(`倉庫沒貨，等${c.id==='fresh'?'鮮食車':'貨車'} ${nextDeliv(c.id==='fresh')} · Backroom empty, wait for the truck`);else restock(c)}});
+function hitAt(e){const r=canvas.getBoundingClientRect();mp.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mp,cam);const hs=ray.intersectObjects(hits),h=hs.find(x=>{const c=x.object.userData.cat;return c.hot||c.seat||c.kiosk||c.self||c.counter})||hs[0];hitP=h&&h.point;return h&&h.object.userData.cat}
+canvas.addEventListener('pointerdown',e=>{const c=hitAt(e);if(mode==='cust'){const w=running&&player&&whoAt();if(w){talkTo(w);return}if(c&&running&&player){if(c.counter){if(player.state==='queue')toast('排隊中 · You are in line');else if(!player.basket.length)toast('先拿東西再來結帳 · Pick something first');else if(player.state!=='walk')toast('先忙完手上的事 · Finish what you are doing');else pJoinQ()}else if(c.kiosk||c.self)goSpot(c);else if(c.hot){const i=player.owned.findIndex(o=>o.st==='dry');if(i<0)toast(player.owned.some(o=>o.st==='soak')?'泡麵已經在泡了 · Already steeping':'熱水機：先買杯麵或碗麵再來 · Buy cup or bowl noodles first');else waterFor(i)}
+    else if(c.seat){let i=player.owned.findIndex(o=>o.st==='ready');if(i<0)i=player.owned.findIndex(o=>o.st==='soak');if(i<0)toast(player.owned.length?'先去熱水機加水，泡好再來坐 · Add hot water first':'先買吃的再來坐 · Buy something to eat first');else eatAt(i)}else goShelf(c,hitP)}else if(running&&player)walkTo();return}if(c&&!c.counter){if(clerk.job)toast('店員正在忙 · The clerk is busy');else if(!c.back&&c.stock<c.max)toast(`倉庫沒貨，等${c.id==='fresh'?'鮮食車':'貨車'} ${nextDeliv(c.id==='fresh')} · Backroom empty, wait for the truck`);else restock(c)}});
 /* talking to strangers: awkward. Too much of it reads as harassment. */
 function whoAt(){const ws=[clerk,...customers.filter(c=>c.g.visible)],hs=ray.intersectObjects(ws.map(w=>w.g),true);if(!hs.length)return null;let o=hs[0].object;while(o.parent&&!ws.some(w=>w.g===o))o=o.parent;return ws.find(w=>w.g===o)}
 const HI=[['你好～','Hi~'],['今天好熱喔','Hot today, huh'],['吃飽沒？','Eaten yet?'],['你也常來這間喔？','You come here often too?'],['那個好吃嗎？','Is that any good?']],
@@ -1019,7 +1019,7 @@ function updPlayer(dt){const p=player;keyWalk(p);p.step(dt);if(p.basket.length&&
     
     if(p.state==='leaving'){running=false;showCustEnd();return}
     if(p.state==='water'){p.state='filling';p.t=2;p.face=-Math.PI/2;p.holdM.material=mat(p.cur.it.c);p.holdM.visible=true;p.say('注熱水…',2)}
-    else if(p.state==='toseat'){p.sit=true;p.face=0;p.holdM.material=mat(p.cur.it.c||'#ffffff');p.holdM.position.set(0,1,.45);p.holdM.scale.set(1,.8,1);p.holdM.visible=true;
+    else if(p.state==='toseat'){p.sit=true;if(!document.body.classList.contains('bmin')){document.body.classList.add('bmin');p.autoMin=1}p.face=0;p.holdM.material=mat(p.cur.it.c||'#ffffff');p.holdM.position.set(0,1,.45);p.holdM.scale.set(1,.8,1);p.holdM.visible=true;
       if(p.cur.read){p.state='reading';p.eat=true;p.t=12;p.say('（攤開來看）',1.5,'(Unfolds it)')}else if(p.cur.el!==undefined){p.state='steep';p.lid=false;p.stK='';p.say('蓋著等 3 分鐘…',1.8)}else{p.state='eating';p.eat=true;p.t=9;p.say('開動！',1.5)}bump()}
     else if(p.state==='trash'){p.state='walk';p.holdM.visible=false;toast('垃圾丟進垃圾桶，記得分類 · Trash sorted');bump()}}
   if(p.state==='filling'&&(p.t-=dt)<=0){p.cur.st='soak';p.cur.t=8;p.cur.el=0;const k=seats.indexOf(null);
@@ -1032,10 +1032,10 @@ function updPlayer(dt){const p=player;keyWalk(p);p.step(dt);if(p.basket.length&&
   const steam=p.state==='eating'&&(isNood(p.cur.it)||p.cur.it.k==='oden');
   p.puffs.forEach(m=>{m.visible=steam;if(!steam)return;m.u=(m.u+dt*.5)%1;m.position.set(p.x+m.u*.1,1.15+m.u*.8,p.z+.45);m.scale.setScalar(1+m.u*2.5);m.material.opacity=.5*(1-m.u)});
   if(p.state==='reading'){if(Math.random()<dt*.35){const l=pick([['（翻頁）','(Turns the page)'],['嗯…','Hmm…'],['又漲價了','Prices went up again']]);p.say(l[0],1.4,l[1])}
-    if((p.t-=dt)<=0){seats[p.seat]=null;p.sit=p.eat=false;p.holdM.position.set(0,.74,.3);p.holdM.scale.set(1,1,1);p.holdM.visible=false;p.owned.splice(p.owned.indexOf(p.cur),1);p.cur=null;p.state='walk';p.say('看完了',1.4,'Done reading.');bump()}}
+    if((p.t-=dt)<=0){seats[p.seat]=null;p.sit=p.eat=false;p.holdM.position.set(0,.74,.3);p.holdM.scale.set(1,1,1);p.holdM.visible=false;p.owned.splice(p.owned.indexOf(p.cur),1);p.cur=null;if(p.autoMin){document.body.classList.remove('bmin');p.autoMin=0}p.state='walk';p.say('看完了',1.4,'Done reading.');bump()}}
   if(p.state==='eating'){if(Math.random()<dt*.45)p.say(steam?pick(['呼嚕呼嚕～','好燙好燙','湯頭讚']):pick(['好吃','嗯～','配飲料剛好']),1.4);
     if((p.t-=dt)<=0){seats[p.seat]=null;p.sit=p.eat=false;p.holdM.position.set(0,.74,.3);p.holdM.scale.set(1,1,1);p.holdM.material=mat('#eeeeee');p.owned.splice(p.owned.indexOf(p.cur),1);p.cur=null;
-      p.state='trash';p.path=navTo(-4.3,-2.75);p.ax=6;p.say('吃飽了',1.4);bump()}}
+      p.state='trash';if(p.autoMin){document.body.classList.remove('bmin');p.autoMin=0}p.path=navTo(-4.3,-2.75);p.ax=6;p.say('吃飽了',1.4);bump()}}
   const P=pco;if(P){if(P.scanned<p.basket.length&&(P.t+=dt)>.45){P.t=0;P.scanned++;(isKey(p.basket[P.scanned-1])?SFX.key:SFX.scan)();if(P.scanned===p.basket.length)clerk.say('需要袋子嗎？',2);bump()}
     if(P.ht>0&&(P.ht-=dt)<=0){P.ht=0;P.heated=true;SFX.ding();bump()}}
   if(!clerk.job&&!queue.length){const c=CATS.find(c=>c.stock/c.max<.25);if(c)restock(c)}}
