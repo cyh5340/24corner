@@ -179,6 +179,8 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
     <li><b>奧客</b>插隊、講電話不理人、拿千元鈔買水、凹折扣、發票印完才說有載具、翻攪茶葉蛋、晚上的醉鬼。<small>Line cutters, phone talkers, NT$1000 bills, hagglers, late carriers, egg stirrers, drunks at night.</small></li>
     <li><b>服務</b>集點、店到店取貨寄件、外送單要先撿好貨等外送員來拿、ibon 和印表機卡住的客人會喊你過去幫忙。<small>Loyalty points, parcels, delivery orders to pack before the courier arrives, and customers stuck at the ibon kiosk or printer who call for help.</small></li>
     <li><b>補貨</b>點貨架或右邊按鈕，但只能補倉庫裡有的。鮮食要等鮮食車（日班 15:00，晚班 23:00、05:30），其他等常溫貨車（日班 11:00，晚班 02:00）。<small>You can only restock what is in the backroom. Fresh food comes on the fresh truck at set times; the rest on the dry goods truck once a shift.</small></li>
+    <li><b>當客人</b>點地板或 WASD 走路，點貨架拿東西，再去櫃台結帳。熱水機、茶葉蛋、關東煮、ibon、印表機、ATM、窗邊座位都能用。<small>Walk with clicks or WASD, pick from the shelves, pay at the counter. The hot water, tea eggs, oden, ibon, printer, ATM and window seats all work.</small></li>
+    <li><b>搭話</b>點路人或店員可以聊天。別聊太多。<small>Click a customer or the clerk to talk. Don’t overdo it.</small></li>
   </ul></details>
   <div id="modes"><p class="menu-h">當店員 · WORK A SHIFT</p><div class="row"><button class="menu-b" data-shift="day"><span><b>日班</b><small> Day shift</small></span><em>07:00–19:00</em></button><button class="menu-b nt" data-shift="night"><span><b>晚班</b><small> Night shift</small></span><em>19:00–07:00</em></button></div><p class="menu-h">當客人 · WANDER IN</p><div class="row"><button class="menu-b" data-shift="cust-am"><span><b>早上</b><small> Morning</small></span><em>07:30</em></button><button class="menu-b" data-shift="cust-pm"><span><b>下午</b><small> Afternoon</small></span><em>14:30</em></button><button class="menu-b nt" data-shift="cust-night"><span><b>半夜</b><small> Late night</small></span><em>02:00</em></button></div></div>
 </div></div>
@@ -778,8 +780,33 @@ $('#seats').addEventListener('click',e=>{const b=e.target.closest('button');if(!
   clerk.say('不好意思，用餐限時30分鐘喔',2.2);if(gmin-c.sat>=30)c.say('好啦好啦…',1.8);else{c.say('我才剛坐下欸！',2);rep=clamp(rep-.25,0,5)}c.standUp()});
 const ray=new THREE.Raycaster(),mp=new THREE.Vector2();let hitP=null;
 function hitAt(e){const r=canvas.getBoundingClientRect();mp.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mp,cam);const hs=ray.intersectObjects(hits),h=hs.find(x=>{const c=x.object.userData.cat;return c.hot||c.seat||c.kiosk||c.self})||hs[0];hitP=h&&h.point;return h&&h.object.userData.cat}
-canvas.addEventListener('pointerdown',e=>{const c=hitAt(e);if(mode==='cust'){if(c&&running&&player){if(c.kiosk||c.self)goSpot(c);else if(c.hot){const i=player.owned.findIndex(o=>o.st==='dry');if(i<0)toast(player.owned.some(o=>o.st==='soak')?'泡麵已經在泡了 · Already steeping':'熱水機：先買杯麵或碗麵再來 · Buy cup or bowl noodles first');else waterFor(i)}
+canvas.addEventListener('pointerdown',e=>{const c=hitAt(e);if(mode==='cust'){const w=running&&player&&whoAt();if(w){talkTo(w);return}if(c&&running&&player){if(c.kiosk||c.self)goSpot(c);else if(c.hot){const i=player.owned.findIndex(o=>o.st==='dry');if(i<0)toast(player.owned.some(o=>o.st==='soak')?'泡麵已經在泡了 · Already steeping':'熱水機：先買杯麵或碗麵再來 · Buy cup or bowl noodles first');else waterFor(i)}
     else if(c.seat){let i=player.owned.findIndex(o=>o.st==='ready');if(i<0)i=player.owned.findIndex(o=>o.st==='soak');if(i<0)toast(player.owned.length?'先去熱水機加水，泡好再來坐 · Add hot water first':'先買吃的再來坐 · Buy something to eat first');else eatAt(i)}else goShelf(c,hitP)}else if(running&&player)walkTo();return}if(c){if(clerk.job)toast('店員正在忙 · The clerk is busy');else if(!c.back&&c.stock<c.max)toast(`倉庫沒貨，等${c.id==='fresh'?'鮮食車':'貨車'} ${nextDeliv(c.id==='fresh')} · Backroom empty, wait for the truck`);else restock(c)}});
+/* talking to strangers: awkward. Too much of it reads as harassment. */
+function whoAt(){const ws=[clerk,...customers.filter(c=>c.g.visible)],hs=ray.intersectObjects(ws.map(w=>w.g),true);if(!hs.length)return null;let o=hs[0].object;while(o.parent&&!ws.some(w=>w.g===o))o=o.parent;return ws.find(w=>w.g===o)}
+const HI=[['你好～','Hi~'],['今天好熱喔','Hot today, huh'],['吃飽沒？','Eaten yet?'],['你也常來這間喔？','You come here often too?'],['那個好吃嗎？','Is that any good?']],
+  AWK=[['（尷尬地瞄了你一眼）','(Awkwardly glanced at you)'],['（尷尬微笑）','(Awkward smile)'],['（不理你）','(Ignores you)']],
+  PRO=[['您好，需要幫忙嗎？','Hello, can I help you?'],['商品都在架上，找不到可以問我喔','Everything is on the shelves. Ask if you can’t find it.'],['好的，有需要再叫我','Sure, call me if you need anything.'],['結帳的話這邊請','This way for checkout.'],['謝謝，祝您有美好的一天','Thank you, have a nice day.']];
+let talks=0,cop=null;
+function siren(){for(let i=0;i<6;i++)tone(i%2?620:880,.32,'square',.05,i*.35)}
+function callCops(){if(cop)return;cop=new Walker(person('#1f2f5a',pick(SKIN),'#1d1d1d','#1f2f5a'),13,9.6);cop.sc=scooter(13,9.6,'#f3f3f3',0);
+  cop.lights=[B(.12,.08,.12,'#2b6cb0',-.1,.98,.44,cop.sc),B(.12,.08,.12,'#e8412c',.1,.98,.44,cop.sc)];
+  const hm=new THREE.Mesh(new THREE.SphereGeometry(.25,12,8,0,Math.PI*2,0,Math.PI*.62),mat('#f3f3f3'));hm.position.y=1.47;cop.g.add(hm);
+  cop.sp=[v(3.5,9.6),v(3.5,7.7)];cop.state='ride';cop.speed=2.6;setTimeout(()=>{siren();SFX.vroom()},2500)}
+function updCop(dt){const c=cop,p=player,bl=(performance.now()/180|0)%2;c.lights[0].visible=!!bl;c.lights[1].visible=!bl;
+  if(c.state==='ride'){const sc=c.sc,t=c.sp[0];if(t){const dx=t.x-sc.position.x,dz=t.z-sc.position.z,d=Math.hypot(dx,dz),st=4*dt;if(d>.01)sc.rotation.y=Math.atan2(dx,dz);if(d<=st){sc.position.x=t.x;sc.position.z=t.z;c.sp.shift()}else{sc.position.x+=dx/d*st;sc.position.z+=dz/d*st}}
+    c.g.position.set(sc.position.x,.28,sc.position.z);c.g.rotation.y=sc.rotation.y;c.legs[0].rotation.x=c.legs[1].rotation.x=-1.3;c.arms[0].rotation.x=c.arms[1].rotation.x=-1.1;
+    if(!c.sp.length){c.x=sc.position.x+.45;c.z=7;c.state='door';c.path=[v(5,6.2),v(5,4)]}return}
+  c.step(dt);if(c.path.length||!p)return;
+  if(c.state==='door'||c.state==='go'&&Math.hypot(p.x-c.x,p.z-c.z)>1.3){c.state='go';c.path=navTo(p.x,p.z,c);if(!c.path.length)c.path=[v(p.x,p.z)];return} // ponytail: chases the player's current spot, re-plans on arrival
+  if(c.state==='go'){c.state='escort';c.face=Math.atan2(p.x-c.x,p.z-c.z);c.say('有人報案說你騷擾其他客人，請跟我出來一下',3,'We had a report you’re bothering customers. Step outside, please.');
+    const qi=queue.indexOf(p);if(qi>=0)queue.splice(qi,1);if(p.seat!=null&&seats[p.seat]===p)seats[p.seat]=null;p.sit=false;pco=null;p.basket=[];p.holdM.visible=false;$('#shelfv').classList.add('hide');
+    p.arrested=true;p.say('（尷尬）',2,'(Awkward)');p.state='leaving';p.path=navTo(5,4).concat([v(5,6.2),v(10.5,6.2)]);p.ax=5;c.path=p.path.slice();bump()}}
+function talkTo(w){if(player.arrested)return;const n=w.talked=(w.talked||0)+1;talks++;player.face=Math.atan2(w.x-player.x,w.z-player.z);const hi=pick(HI);player.say(hi[0],1.4,hi[1]);
+  const cop=['（報警了）','(Called the police)'],r=w===clerk?(n<4?pick(PRO):n<6?['不好意思，後面還有客人喔','Sorry, other customers are waiting.']:n<7?['再這樣我要報警了喔','Keep this up and I’ll call the police.']:cop)
+    :n<3?pick(AWK):n<4?AWK[2]:cop; // ponytail: per-person count, 3rd talk = ignored, 4th = police
+  setTimeout(()=>{w.say(r[0],2.4,r[1]);if(r===cop&&!w.cop){w.cop=1;SFX.bad();toast('有人報警了… · Someone called the police');callCops()}
+    else if(talks===8&&w!==clerk)clerk.say('不好意思，請不要打擾其他客人喔',2.4,'Please don’t bother the other customers.')},700)}
 canvas.addEventListener('pointermove',e=>{canvas.style.cursor=hitAt(e)?'pointer':'default'});
 
 /* ---------- sound ---------- */
@@ -923,13 +950,13 @@ const cxz=c=>v(NX+c%NW*NG,NZ+Math.floor(c/NW)*NG);
 function cellNear(x,z){const i=Math.round((x-NX)/NG),k=Math.round((z-NZ)/NG);let best=-1,bd=1e9;
   for(let a=Math.max(0,i-8);a<=Math.min(NW-1,i+8);a++)for(let b=Math.max(0,k-8);b<=Math.min(NH-1,k+8);b++){const d=(a-i)**2+(b-k)**2;if(FREE[b*NW+a]&&d<bd){bd=d;best=b*NW+a}}return best}
 const los=(a,b)=>{const n=Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.08);for(let k=1;k<=n;k++)if(!free(a.x+(b.x-a.x)*k/n,a.z+(b.z-a.z)*k/n,.18))return false;return true};
-function navTo(x,z){const s=cellNear(player.x,player.z),t=cellNear(x,z);if(s<0||t<0)return[];
+function navTo(x,z,f=player){const s=cellNear(f.x,f.z),t=cellNear(x,z);if(s<0||t<0)return[];
   const prev=new Int32Array(NW*NH).fill(-1),q=[s];prev[s]=s;
   for(let h=0;h<q.length&&prev[t]<0;h++){const c=q[h],i=c%NW,k=(c-i)/NW;
     for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const ii=i+a,kk=k+b,n=kk*NW+ii;
       if((a||b)&&ii>=0&&ii<NW&&kk>=0&&kk<NH&&FREE[n]&&prev[n]<0&&FREE[k*NW+ii]&&FREE[kk*NW+i]){prev[n]=c;q.push(n)}}}
   if(prev[t]<0)return[];const pts=[];for(let c=t;c!==s;c=prev[c])pts.unshift(cxz(c));pts.push(free(x,z,.18)?v(x,z):cxz(t));
-  const out=[];let cur=v(player.x,player.z);for(let i=0;i<pts.length;){let j=pts.length-1;while(j>i&&!los(cur,pts[j]))j--;out.push(pts[j]);cur=pts[j];i=j+1}return out}
+  const out=[];let cur=v(f.x,f.z);for(let i=0;i<pts.length;){let j=pts.length-1;while(j>i&&!los(cur,pts[j]))j--;out.push(pts[j]);cur=pts[j];i=j+1}return out}
 const mark=new THREE.Mesh(new THREE.RingGeometry(.12,.2,20),new THREE.MeshBasicMaterial({color:SUN}));mark.rotation.x=-Math.PI/2;mark.visible=false;scene.add(mark);
 const GP=new THREE.Plane(new THREE.Vector3(0,1,0),0),gp=new THREE.Vector3();
 function walkTo(){if(player.state!=='walk'){toast(player.state==='queue'?'排隊中，先結完帳 · You are in line':'先忙完手上的事 · Finish what you are doing');return}
@@ -1028,7 +1055,7 @@ $('#basket').addEventListener('click',e=>{const b=e.target.closest('button');if(
       if(say)player.say(say[val],1.4);if(o==='heat'&&val==='y'&&!P.heated&&!(P.ht>0)){P.ht=2.4;const it=player.basket.find(it=>it.h);setTimeout(()=>{SFX.key();clerk.say('微波 '+(it&&it.mw||3),1.4,'Microwave '+(it&&it.mw||3))},500)}}}
   bump()});
 function showCustEnd(){const n=receipts.reduce((a,r)=>a+r.items.length,0);
-  $('#ocard').innerHTML=`<h1>謝謝光臨<span>Thanks for coming</span></h1><p class="sub">${n?`你在轉角買了 ${n} 樣東西，總共 NT$${spentP}。<small style="display:block">You bought ${n} item${n===1?'':'s'} at Corner, NT$${spentP} in total.</small>`:'逛逛就走，什麼都沒買。<small style="display:block">Just browsed, bought nothing.</small>'}</p>${receipts.map(r=>`<div class="say">${r.inv} · NT$${r.total}<small>${r.items.join('、')} · ${r.pay}</small></div>`).join('')}${MODES}`;
+  $('#ocard').innerHTML=`<h1>謝謝光臨<span>Thanks for coming</span></h1><p class="sub">${player&&player.arrested?'被警察請出去了。<small style="display:block">Escorted out by the police.</small>':''}${n?`你在轉角買了 ${n} 樣東西，總共 NT$${spentP}。<small style="display:block">You bought ${n} item${n===1?'':'s'} at Corner, NT$${spentP} in total.</small>`:'逛逛就走，什麼都沒買。<small style="display:block">Just browsed, bought nothing.</small>'}</p>${receipts.map(r=>`<div class="say">${r.inv} · NT$${r.total}<small>${r.items.join('、')} · ${r.pay}</small></div>`).join('')}${MODES}`;
   $('#overlay').classList.remove('hide')}
 const cWay=[v(5,6.2),v(5,4),v(5,2.5),v(-3,2.5),v(-3.6,4.3),v(-5,4.3)];
 function updDelivery(dt){if(mode==='cust')return;
@@ -1060,12 +1087,12 @@ function ambient(dt){
     w.step(dt);const puff=Math.sin(performance.now()/900+w.x)>.6;w.arms[1].rotation.x=puff?-2.5:-.7;
     w.puffs.forEach(m=>{m.visible=w.g.visible;m.u=(m.u+dt*.35)%1;const hx=w.x+Math.sin(w.rot)*.15;m.position.set(hx+m.u*.3,1.55+m.u*1.1,w.z+Math.cos(w.rot)*.15);m.scale.setScalar(1+m.u*3);m.material.opacity=.45*(1-m.u)})})}
 const pv=new THREE.Vector3();
-function bubbles(){for(const w of[clerk,...customers,...(courier?[courier]:[]),...(player?[player]:[])]){const showPat=w.state==='queue'&&w!==player,txt=w.sayText;
+function bubbles(){for(const w of[clerk,...customers,...(courier?[courier]:[]),...(player?[player]:[]),...(cop?[cop]:[])]){const showPat=w.state==='queue'&&w!==player,txt=w.sayText;
   if(!txt&&!showPat){if(w._k!==''){w._k='';w.el.className='bub hide'}continue}
   const p=showPat?Math.max(0,Math.round(w.pat*20)):-1,en=txt&&w.sayEn||'',k=txt+'|'+p+en;
   if(k!==w._k){w._k=k;w.el.className='bub'+(txt.length>9?' talk':'')+(showPat&&w.pat<.35?' low':'');w.el.innerHTML=(txt?`<span>${txt}</span>${en?`<small class="en">${en}</small>`:''}`:'')+(showPat?`<div class="pat"><i style="width:${p*5}%"></i></div>`:'')}
   pv.set(w.x,2.05,w.z).project(cam);w.el.style.transform=`translate(${(pv.x+1)/2*W}px,${(1-pv.y)/2*H}px) translate(-50%,-100%)`}}
-function reset(sh){shift=sh;stoolsUp(false);const day=sh==='day';if(player){scene.remove(player.g,...player.puffs);player.el.remove();player=null}pco=null;spentP=0;receipts.length=0;autoT=0;basK='';$('#shelfv').classList.add('hide');customers.forEach(c=>{scene.remove(c.g);if(c.sc)scene.remove(c.sc);c.el.remove()});PARKED.fill(0);customers=[];queue.length=0;sess=null;seats.fill(null);CATS.forEach(c=>{c.meshes.forEach(m=>m.visible=false);c.stock=0;restockCat(c,c.id==='fresh'&&sh==='night'?Math.ceil(c.max/2):c.max);c.back=c.id==='fresh'?0:c.max});DELIVS=(sh==='night'?[[1380,1],[1560,0],[1770,1]]:[[660,0],[900,1]]).map(([at,f])=>({at,fresh:!!f}));vanT=-1;van.g.visible=false;
+function reset(sh){shift=sh;stoolsUp(false);const day=sh==='day';if(player){scene.remove(player.g,...player.puffs);player.el.remove();player=null}pco=null;if(cop){scene.remove(cop.g,cop.sc);cop.el.remove();cop=null}talks=0;spentP=0;receipts.length=0;autoT=0;basK='';$('#shelfv').classList.add('hide');customers.forEach(c=>{scene.remove(c.g);if(c.sc)scene.remove(c.sc);c.el.remove()});PARKED.fill(0);customers=[];queue.length=0;sess=null;seats.fill(null);CATS.forEach(c=>{c.meshes.forEach(m=>m.visible=false);c.stock=0;restockCat(c,c.id==='fresh'&&sh==='night'?Math.ceil(c.max/2):c.max);c.back=c.id==='fresh'?0:c.max});DELIVS=(sh==='night'?[[1380,1],[1560,0],[1770,1]]:[[660,0],[900,1]]).map(([at,f])=>({at,fresh:!!f}));vanT=-1;van.g.visible=false;
   gmin=day?420:1140;END=gmin+720;earned=0;spent=0;rep=3;stats={served:0,lost:0,miss:0,ok:0,deliv:0};spawnT=1.5;order=null;orderT=rand(15,30);if(courier){scene.remove(courier.g);courier.el.remove();courier=null}rainAt=day?780+rand(0,150):Infinity;raining=false;rain.visible=false;UMBS.forEach((u,i)=>u.visible=i<2);
   truckDone=false;truckAt=day?1110:1260;truckT=-1;truck.visible=false;schoolDone=!day;burst=0;gangDone=day;gang=0;
   clerk.job=null;clerk.path=[];clerk.x=-5.9;clerk.z=1.2;clerk.face=clerk.rot=Math.PI/2;clerk.say('',0);bump()}
@@ -1082,9 +1109,9 @@ let last=performance.now(),lastVer=-1,slow=0,door=0;
 function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
   if(running){gmin=Math.min(END,gmin+dt*RATE);updSpawn(dt);customers.forEach(c=>c.update(dt));
     customers=customers.filter(c=>{if(c.dead){scene.remove(c.g);if(c.sc)scene.remove(c.sc);c.el.remove();return false}return true});
-    updQueue(dt);updClerk(dt);updSess(dt);events(dt);updDelivery(dt);if(player)updPlayer(dt);
+    updQueue(dt);updClerk(dt);updSess(dt);events(dt);updDelivery(dt);if(player)updPlayer(dt);if(cop)updCop(dt);
     if(mode==='store'&&gmin>=END&&!customers.length){running=false;showEnd()}}
-  const near=[clerk,...customers,...(courier?[courier]:[]),...(player?[player]:[])].some(w=>Math.hypot(w.x-5,w.z-5)<1.7);door+=((near?1:0)-door)*Math.min(1,dt*7);doorL.position.x=4.45-door;doorR.position.x=5.55+door;
+  const near=[clerk,...customers,...(courier?[courier]:[]),...(player?[player]:[]),...(cop?[cop]:[])].some(w=>Math.hypot(w.x-5,w.z-5)<1.7);door+=((near?1:0)-door)*Math.min(1,dt*7);doorL.position.x=4.45-door;doorR.position.x=5.55+door;
   if(rain.visible){drops.forEach((d,i)=>{d.y-=dt*13;if(d.y<0)d.y+=7;rp.set([d.x,d.y,d.z,d.x-.04,d.y+.4,d.z],i*6)});rain.geometry.attributes.position.needsUpdate=true}
   ambient(dt);
   if(ver!==lastVer){lastVer=ver;renderCounter();renderBasket()}
