@@ -56,7 +56,8 @@ body{background:var(--bg);color:var(--ink);font:15px/1.45 "Noto Sans TC",system-
 .stat{background:var(--card);color:var(--ink);border-radius:12px;padding:4px 12px;display:flex;flex-direction:column;justify-content:center;box-shadow:0 2px 8px #0002;min-height:44px}
 .stat small{font-size:11px;color:var(--mute)}.stat span{font:700 18px Fredoka,"Noto Sans TC",sans-serif;white-space:nowrap}
 #rep{color:#e9a400}
-#mute{font-size:13px;font-weight:700}
+#mute{align-items:center;min-width:44px}
+#mute[aria-pressed="false"] .sound-off,#mute[aria-pressed="true"] .sound-on{display:none}
 #panel{background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:20px}
 h2{font-size:18px;margin:0 0 10px;font-weight:900}h2 small{font-size:12px;color:var(--mute);font-weight:500;margin-left:6px}
 button{font:inherit;font-weight:700;cursor:pointer;border:0;border-radius:10px;min-height:40px;padding:6px 12px;background:var(--soft);color:var(--ink)}
@@ -226,6 +227,12 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
 #panel .say{background:#1e2a1f;border:1px solid #2f4a33;color:#e9ffe9}
 #panel .total b{color:#7dffc0;text-shadow:0 0 12px #2bff9a55}
 #panel .line{border-bottom-color:#243040}
+#counter .line,#basket .line{color:var(--ink)}
+#counter .heatable-item{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline}
+.heatable-item .n{overflow-wrap:anywhere}
+.heatable-item .n small{display:block}
+.heatable-item .item-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.item-actions button{flex:none}
 .bar{background:#1e2836}
 /* speech bubbles: comic outline */
 .bub{border:2px solid #1b1f2a;box-shadow:3px 3px 0 #1b1f2a55;border-radius:14px}
@@ -278,7 +285,13 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
       <div class="stat store"><small>來客 Served</small><span id="served">0</span></div>
       <div class="stat cust"><small>錢包 Wallet</small><span id="wallet">NT$0</span></div>
       <button class="stat" id="pause-game" aria-label="暫停與切換模式 Pause and choose mode">暫停</button>
-      <button class="stat" id="mute">聲音 開</button>
+      <button type="button" class="stat" id="mute" aria-label="靜音 Mute" aria-pressed="false" title="關閉聲音 · Mute">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M3 9h4l5-4v14l-5-4H3z"/>
+          <path class="sound-on" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+          <path class="sound-off" d="m16 9 6 6m0-6-6 6"/>
+        </svg>
+      </button>
     </header>
     <div id="toast" role="status"></div>
     <div id="moment" aria-live="polite"></div>
@@ -332,17 +345,28 @@ const scene=new THREE.Scene();const sky=new THREE.Color('#cfe8f3');scene.backgro
 const cam=new THREE.OrthographicCamera(-10,10,10,-10,.1,200);
 const T=new THREE.Vector3(.6,.4,1.0);cam.position.copy(T).add(new THREE.Vector3(18,16,18));cam.lookAt(T);
 const VIEW_YAW=Math.atan2(18,18),VIEW_PITCH=Math.atan2(16,Math.hypot(18,18)),VIEW_RADIUS=Math.hypot(18,16,18);
-let viewYaw=VIEW_YAW,viewPitch=VIEW_PITCH,viewRadius=VIEW_RADIUS,viewZoom=1,viewTween=null;
+let viewYaw=VIEW_YAW,viewPitch=VIEW_PITCH,viewRadius=VIEW_RADIUS,viewZoom=1,viewTween=null,spin=null;
+const HOME=new THREE.Vector3(.6,.4,1),camRight=new THREE.Vector3(),camUp=new THREE.Vector3();
 function updateView(){cam.position.set(T.x+viewRadius*Math.cos(viewPitch)*Math.sin(viewYaw),T.y+viewRadius*Math.sin(viewPitch),T.z+viewRadius*Math.cos(viewPitch)*Math.cos(viewYaw));cam.lookAt(T);cam.zoom=viewZoom;cam.updateProjectionMatrix();cam.updateMatrixWorld()}
-function moveView(target,yaw,pitch,radius,zoom){viewTween={from:{target:T.clone(),yaw:viewYaw,pitch:viewPitch,radius:viewRadius,zoom:viewZoom},to:{target:target.clone(),yaw,pitch,radius,zoom},t:0}}
-function tickView(dt){if(!viewTween)return;const w=viewTween;w.t=Math.min(1,w.t+dt/.45);const a=w.t*w.t*(3-2*w.t);T.copy(w.from.target).lerp(w.to.target,a);viewYaw=w.from.yaw+(w.to.yaw-w.from.yaw)*a;viewPitch=w.from.pitch+(w.to.pitch-w.from.pitch)*a;viewRadius=w.from.radius+(w.to.radius-w.from.radius)*a;viewZoom=w.from.zoom+(w.to.zoom-w.from.zoom)*a;updateView();if(w.t===1)viewTween=null}
+function moveView(target,yaw,pitch,radius,zoom){spin=null;viewTween={to:{target:target.clone(),yaw,pitch,radius,zoom}}}
+function setOrbit(yaw,pitch){viewYaw=shelfFocus?clamp(yaw,shelfFocus.yaw-.4,shelfFocus.yaw+.4):Math.atan2(Math.sin(yaw),Math.cos(yaw));viewPitch=clamp(pitch,shelfFocus?0.12:0.3,shelfFocus?0.7:1.15);updateView()}
+// exponential damping toward the target: no ease-in, so rapid wheel notches glide instead of restart-stuttering
+function tickView(dt){if(spin&&!orbitDrag){setOrbit(viewYaw+spin.vy*dt,viewPitch+spin.vp*dt);const d=Math.exp(-dt*5);spin.vy*=d;spin.vp*=d;if(Math.abs(spin.vy)+Math.abs(spin.vp)<.05)spin=null}
+  if(!viewTween)return;const w=viewTween.to,a=1-Math.exp(-dt*10),dy=Math.atan2(Math.sin(w.yaw-viewYaw),Math.cos(w.yaw-viewYaw));
+  T.lerp(w.target,a);viewYaw+=dy*a;viewPitch+=(w.pitch-viewPitch)*a;viewRadius+=(w.radius-viewRadius)*a;viewZoom*=(w.zoom/viewZoom)**a;
+  if(T.distanceTo(w.target)<.003&&Math.abs(dy)<.002&&Math.abs(w.pitch-viewPitch)<.002&&Math.abs(w.radius-viewRadius)<.005&&Math.abs(w.zoom/viewZoom-1)<.002){T.copy(w.target);viewYaw=w.yaw;viewPitch=w.pitch;viewRadius=w.radius;viewZoom=w.zoom;viewTween=null}updateView()}
 const wantedZoom=()=>viewTween?.to.zoom??viewZoom;
-function zoomTo(value,instant=false){const z=clamp(value,shelfFocus?1:.75,shelfFocus?5.2:3.5),old=wantedZoom();if(Math.abs(z-old)<.005)return;
-  const target=shelfFocus?shelfFocus.target:(viewTween?.to.target||T),yaw=shelfFocus?(viewTween?.to.yaw??viewYaw):viewYaw,pitch=shelfFocus?(viewTween?.to.pitch??viewPitch):viewPitch;
+// sx,sy: screen point to zoom toward. Zooming in keeps that point under the cursor; zooming out drifts back to HOME, centered again by zoom 1
+function zoomTo(value,instant=false,sx=null,sy=null){const z=clamp(value,shelfFocus?1:.75,shelfFocus?5.2:3.5),old=wantedZoom();if(Math.abs(z-old)<.005)return;
+  let target=shelfFocus?shelfFocus.target:(viewTween?.to.target||T).clone();
+  if(!shelfFocus){if(z<old)target=old>1?HOME.clone().lerp(target,Math.max(0,z-1)/(old-1)):HOME.clone();
+    else if(sx!=null){const r=canvas.getBoundingClientRect(),k=1/Math.max(old,1)-1/Math.max(z,1);
+      target.addScaledVector(camRight.setFromMatrixColumn(cam.matrixWorld,0),((sx-r.left)/r.width*2-1)*cam.right*k).addScaledVector(camUp.setFromMatrixColumn(cam.matrixWorld,1),(1-(sy-r.top)/r.height*2)*cam.top*k)}}
+  const yaw=shelfFocus?(viewTween?.to.yaw??viewYaw):viewYaw,pitch=shelfFocus?(viewTween?.to.pitch??viewPitch):viewPitch;
   const radius=shelfFocus?VIEW_RADIUS+(shelfFocus.near-VIEW_RADIUS)*clamp((z-1)/4.2,0,1):viewRadius;
   if(instant){viewTween=null;T.copy(target);viewYaw=yaw;viewPitch=pitch;viewRadius=radius;viewZoom=z;updateView()}else moveView(target,yaw,pitch,radius,z);
   if(shelfFocus){if(z>1.3)$('#zoom-hint').classList.remove('show');}}
-$('#reset-view').addEventListener('click',()=>moveView(new THREE.Vector3(.6,.4,1),VIEW_YAW,VIEW_PITCH,VIEW_RADIUS,1));
+$('#reset-view').addEventListener('click',()=>moveView(HOME,VIEW_YAW,VIEW_PITCH,VIEW_RADIUS,1));
 let W=1,H=1;
 function resize(){W=stage.clientWidth;H=stage.clientHeight;if(!W||!H)return;R.setSize(W,H,false);const a=W/H,V=Math.max(7.4,9.4/a);cam.left=-V*a;cam.right=V*a;cam.top=V;cam.bottom=-V;cam.updateProjectionMatrix()}
 const ro=new ResizeObserver(resize);ro.observe(stage);resize();
@@ -378,7 +402,6 @@ for(let x=-8;x<10;x+=2.4)B(1.2,.01,.12,'#e9e9e9',x,.003,10.65);
 /* Taipei road edge: a concrete gutter strip with cast-iron grates end to end, and a round sewer cover in the lane */
 B(19.6,.01,.5,'#9a9a94',.5,.002,9.05);
 for(let x=-9.05;x<10.2;x+=.62){B(.56,.013,.34,'#3a3a36',x,.003,9.05);for(let k=0;k<5;k++)B(.4,.015,.03,'#1c1c1a',x,.004,8.93+k*.06)}
-for(const x of[-4.2,5.6]){const mh=C(.34,.34,.012,'#4a4a45',x,.003,10.1);for(let r=0;r<3;r++){const ring=new THREE.Mesh(new THREE.TorusGeometry(.1+r*.09,.012,4,24),mat('#2c2c29'));ring.rotation.x=-Math.PI/2;ring.position.set(x,.017,10.1);scene.add(ring)}}
 const WALL='#f8f7f2';
 B(14.8,3.1,.3,WALL,.25,0,-5.15);B(.3,3.1,10.3,WALL,-7.15,0,0);
 B(14.8,.3,.04,TEAL,.25,2.55,-4.99);B(14.8,.1,.04,SUN,.25,2.4,-4.99);
@@ -409,7 +432,13 @@ B(.56,.72,.5,'#22262c',-6.62,.95,1.45);B(.04,.18,.3,RED,-6.33,1.38,1.45);
 /* sorting bins & a little ATM-ish kiosk */
 for(const x of[6.15,7.05])B(.04,.62,.3,'#8d989f',x,0,5.5);B(.94,.03,.3,'#8d989f',6.6,.6,5.5);B(.94,.04,.3,'#5a636e',6.6,.02,5.5);for(let i=0;i<8;i++)B(.01,.03,.28,'#5a636e',6.2+i*.115,.6,5.5);
 const UMBS=[...Array(7)].map((_,i)=>{const u=C(.035,.02,.85,['#2b6cb0','#1d1d1d','#e8412c','#7ac143','#f3f3f3','#ffd23f','#7a1f2b'][i],6.26+i*.115,.06,5.5);u.rotation.set(.12,0,(i%2?-1:1)*.05);u.visible=i<2;return u}); // umbrella stand outside the door: fills up when it rains
-B(.55,1.5,.7,'#f1f1f1',7,0,3.6);B(.04,.4,.5,'#173a4a',6.71,.95,3.6,scene,{emissive:'#2bb3c0',emissiveIntensity:.4});
+B(.55,1.5,.7,'#f1f1f1',7,0,3.6);
+{ // ibon: red header + promo posters, the way real kiosks are plastered
+  const T=(g,w,h,lines)=>{g.textAlign='center';g.textBaseline='middle';lines.forEach(([t,y,px,c,bg,bh])=>{if(bg){g.fillStyle=bg;g.fillRect(0,y-bh/2,w,bh)}g.fillStyle=c;g.font=`900 ${px}px "Noto Sans TC",sans-serif`;g.fillText(t,w/2,y)})};
+  const sign=tex(256,96,(g,w,h)=>{g.fillStyle='#e8412c';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.font='900 66px Fredoka,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('ibon',w/2,h/2+4)});
+  B(.57,.26,.72,'#e8412c',7,1.5,3.6);plane(sign,.6,.22,6.71,1.63,3.6,-Math.PI/2);plane(sign,.55,.2,7,1.63,3.965);
+  plane(tex(128,240,(g,w,h)=>{g.fillStyle='#ffd23f';g.fillRect(0,0,w,h);T(g,w,h,[['演唱會',30,28,'#fff','#e8412c',52],['搶票中！',76,24,'#e8412c'],['集點送',122,22,'#fff','#2b6cb0',40],['限量公仔',158,20,'#2b6cb0'],['繳費 · 列印 · 寄件',212,13,'#1d1d1d']])}),.48,.9,7,.85,3.956);
+  plane(tex(128,104,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);T(g,w,h,[['高鐵訂票',24,20,'#fff','#e8412c',40],['停車費 · 帳單',62,15,'#1d1d1d'],['24H 都能繳',88,14,'#2b6cb0']])}),.4,.32,6.72,.55,3.6,-Math.PI/2)}B(.04,.4,.5,'#173a4a',6.71,.95,3.6,scene,{emissive:'#2bb3c0',emissiveIntensity:.4});
 B(.55,.9,.7,'#e6e6e6',7,0,2.75);B(.3,.06,.5,'#c8c8c8',6.85,.9,2.75);
 B(.6,1.6,.9,'#cfd5da',-6.6,0,-2.5);for(let y=0;y<4;y++)for(const z of[-2.75,-2.3])B(.5,.28,.38,y%2?'#c8955a':'#b5854b',-6.6,.05+y*.38,z+rand(-.03,.03));
 
@@ -447,12 +476,12 @@ rain.geometry.setAttribute('position',new THREE.BufferAttribute(rp,3));rain.visi
 /* ---------- merchandise ---------- */
 const CATS=[
  {id:'snack',n:'零食',en:'Snacks',shelf:-1.5,ax:[-3,0],items:[{n:'樂事',p:39,c:'#ffcf3a',k:'bag'},{n:'蘇打餅',p:29,c:'#e8412c',k:'box'},{n:'牛奶糖',p:25,c:'#7ac143',k:'box'},{n:'海苔洋芋片',p:39,c:'#2f7d3a',k:'bag'},{n:'乖乖',p:30,c:'#f28c28',k:'bag'},{n:'巧克力棒',p:25,c:'#6b3e26',k:'box'},{n:'五香豆干',p:35,c:'#a0522d',k:'bag'}]},
- {id:'noodle',n:'泡麵罐頭',en:'Noodles',shelf:1.5,ax:[0,3],items:[{n:'牛肉泡麵',p:65,c:'#d9342b',k:'bowl'},{n:'八寶粥',p:30,c:'#c98b2e',k:'can'},{n:'肉醬罐頭',p:45,c:'#8a5a2b',k:'can'},{n:'來一客 鮮蝦魚板',p:35,c:'#f08a24',k:'cup'},{n:'韓式辣拉麵',p:42,c:'#d9342b',k:'bowl'},{n:'韓式火雞面',p:42,c:'#c8102e',k:'bowl'},{n:'肉燥碗麵',p:29,c:'#b5651d',k:'bowl'},{n:'台酒 麻油雞麵',p:59,c:'#7a4b2a',k:'bowl'},{n:'台酒 花雕雞麵',p:59,c:'#8a2a1e',k:'bowl'},{n:'滿漢大餐 蔥燒牛肉麵',p:65,c:'#b5261e',k:'bowl'},{n:'滿漢大餐 麻辣鍋牛肉麵',p:65,c:'#7a1410',k:'bowl'},{n:'青花驕牛肉麵',p:55,c:'#2e7d4f',k:'bowl'}]},
+ {id:'noodle',n:'泡麵罐頭',en:'Noodles',shelf:1.5,ax:[0,3],items:[{n:'牛肉泡麵',p:65,c:'#d9342b',k:'bowl'},{n:'八寶粥',p:30,c:'#c98b2e',k:'can'},{n:'肉醬罐頭',p:45,c:'#8a5a2b',k:'can'},{n:'來一客 鮮蝦魚板',p:35,c:'#f08a24',k:'cup'},{n:'韓式辣拉麵',p:42,c:'#d9342b',k:'bowl'},{n:'韓式火雞面',p:42,c:'#1c1c1c',k:'bowl'},{n:'肉燥碗麵',p:29,c:'#e89a12',k:'bowl'},{n:'台酒 麻油雞麵',p:59,c:'#1f1f1f',k:'bowl'},{n:'台酒 花雕雞麵',p:59,c:'#b3121b',k:'bowl'},{n:'滿漢大餐 蔥燒牛肉麵',p:65,c:'#b5261e',k:'bowl'},{n:'滿漢大餐 麻辣鍋牛肉麵',p:65,c:'#7a1410',k:'bowl'},{n:'青花驕牛肉麵',p:55,c:'#1d4f9e',k:'bowl'}]},
  {id:'daily',n:'日用品',en:'Daily goods',shelf:4.5,ax:[3,6],items:[{n:'雨傘',p:199,c:'#2b6cb0',k:'umbrella'},{n:'輕便雨衣',p:59,c:'#f2d22e',k:'raincoat'},{n:'面紙',p:59,c:'#9fd4f5',k:'tissue'},{n:'電池',p:89,c:'#3a3a3a',k:'battery'},
    {n:'衛生棉',p:89,c:'#f2a3c7',k:'pads'},{n:'喉糖',p:45,c:'#2e7d4f',k:'box'},{n:'藥膏',p:79,c:'#e8f1f5',k:'tube'},{n:'保險套',p:120,c:'#7a1f6b',k:'box'}]},
- {id:'drink',n:'飲料',en:'Drinks',ax:[3,6],fx:[.9,6.1],items:[{n:'鮮奶',p:45,c:'#f4f6f8',lc:'#2b6cb0',k:'carton'},{n:'無糖豆漿',p:25,c:'#efe3c2',k:'carton'},{n:'微糖豆漿',p:25,c:'#f1d9a0',k:'carton'},{n:'黑豆漿',p:30,c:'#4a4038',k:'carton'},
+ {id:'drink',n:'飲料',en:'Drinks',ax:[3,6],fx:[.9,6.1],items:[{n:'鮮奶',p:45,c:'#f4f6f8',lc:'#2b6cb0',k:'carton',g:1},{n:'無糖豆漿',p:25,c:'#efe3c2',k:'carton'},{n:'微糖豆漿',p:25,c:'#f1d9a0',k:'carton'},{n:'黑豆漿',p:30,c:'#4a4038',k:'carton',g:1},
    {n:'麥香奶茶',p:20,c:'#c69c6d',k:'carton'},{n:'紅茶',p:25,c:'#b5651d',k:'bottle'},{n:'茶裏王',p:25,c:'#7cc36a',k:'bottle'},{n:'礦泉水',p:20,c:'#9fd8ff',k:'bottle'},{n:'舒跑',p:25,c:'#5ec4f0',k:'bottle'},
-   {n:'可樂',p:30,c:'#c8102e',k:'can'},{n:'黑松沙士',p:25,c:'#7ac143',k:'can'},{n:'台灣啤酒',p:45,c:'#f2b600',k:'can'},{n:'米漿',p:25,c:'#e8d3a8',k:'carton'},{n:'糙米漿',p:28,c:'#cfae7e',k:'carton'},{n:'高纖無糖豆漿',p:30,c:'#9cc58a',k:'carton'},
+   {n:'可樂',p:30,c:'#c8102e',k:'can'},{n:'黑松沙士',p:25,c:'#7ac143',k:'can'},{n:'台灣啤酒',p:45,c:'#f2b600',k:'can'},{n:'米漿',p:25,c:'#e8d3a8',k:'carton'},{n:'糙米漿',p:28,c:'#cfae7e',k:'carton',g:1},{n:'高纖無糖豆漿',p:30,c:'#9cc58a',k:'carton',g:1},
    {n:'台啤水果啤酒 葡萄',p:39,c:'#7b3f8f',k:'can'},{n:'台啤水果啤酒 芒果',p:39,c:'#f2a93b',k:'can'},{n:'檸檬沙瓦',p:45,c:'#e9f07a',k:'can'},{n:'梅酒',p:69,c:'#c98a3c',k:'bottle'},{n:'金門高粱 小瓶',p:99,c:'#e9eef0',k:'bottle'}]},
  {id:'fresh',n:'鮮食',en:'Fresh food',ax:[-3,0],fx:[-3.1,.2],items:[{n:'鮪魚飯糰',p:35,c:'#2f2f2f',lc:'#2b6cb0',k:'tri',fc:'#e9dcb5'},{n:'肉鬆飯糰',p:33,c:'#b5651d',k:'tri',fc:'#b07a3e'},{n:'明太子飯糰',p:39,c:'#e85d75',k:'tri',fc:'#f08a8a'},{n:'烤雞飯糰',p:35,c:'#f2a93b',k:'tri',fc:'#d9913a'},
    {n:'火腿蛋三明治',p:35,c:'#f4d27a',k:'sandwich',fl:['#f2a3a3','#f6d04d','#fff6dc']},{n:'鮪魚三明治',p:39,c:'#e9dcb5',k:'sandwich',fl:['#e8e0c8','#5aa03a','#d9c39a']},{n:'總匯三明治',p:45,c:'#f6d04d',k:'sandwich',fl:['#5aa03a','#f2a3a3','#f6d04d']},
@@ -545,7 +574,7 @@ function art(it){const S=200,cv=document.createElement('canvas');cv.width=cv.hei
     g.fillStyle='rgba(225,240,250,.7)';g.fill();g.save();g.clip();g.fillStyle=it.n==='礦泉水'?'rgba(170,215,245,.55)':sh(c,-.05);g.fillRect(0,70,S,120);g.restore();
     g.fillStyle=it.n==='礦泉水'?'#2b6cb0':'#fff';g.fillRect(64,100,72,42);txt(it.n,100,121,fit(68,18),it.n==='礦泉水'?'#fff':'#2e7d32');g.fillStyle='rgba(255,255,255,.55)';g.fillRect(74,78,6,96);break}
   case'carton':{poly([[56,72],[132,72],[152,58],[76,58]],sh(c,.3));poly([[132,72],[152,58],[152,166],[132,180]],sh(c,-.3));g.fillStyle=lin(0,72,0,180,[sh(c,.25),c]);g.fillRect(56,72,76,108);
-    g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.moveTo(120,62);g.lineTo(134,20);g.stroke();g.fillStyle='#fff';g.fillRect(56,104,76,40);txt(it.n,94,124,fit(70,24),parseInt(c.slice(1,3),16)>200?'#5a4630':sh(c,-.45));ell(94,162,16,9,sh(c,-.2));break}
+    if(it.g){poly([[56,72],[132,72],[142,40],[66,40]],sh(c,.35));poly([[132,72],[152,58],[142,40]],sh(c,-.35));poly([[66,40],[142,40],[142,30],[66,30]],sh(c,.15))}else{g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.moveTo(120,62);g.lineTo(134,20);g.stroke()}g.fillStyle='#fff';g.fillRect(56,104,76,40);txt(it.n,94,124,fit(70,24),parseInt(c.slice(1,3),16)>200?'#5a4630':sh(c,-.45));ell(94,162,16,9,sh(c,-.2));break}
   case'raincoat':{g.fillStyle='rgba(235,242,246,.6)';g.beginPath();g.roundRect(40,40,120,140,10);g.fill();g.fillStyle=c;g.beginPath();g.roundRect(52,62,96,104,14);g.fill();
     g.strokeStyle=sh(c,-.25);g.lineWidth=3;for(let i=0;i<4;i++){g.beginPath();g.moveTo(58,80+i*22);g.quadraticCurveTo(100,72+i*22,142,80+i*22);g.stroke()}g.fillStyle='#fff';g.fillRect(40,40,120,22);txt(it.n,100,51,fit(110,18),'#1b1f2a');break}
   case'pads':{g.fillStyle=lin(30,0,170,0,[sh(c,-.15),sh(c,.35),c]);g.beginPath();g.roundRect(30,58,140,118,22);g.fill();g.fillStyle='#fff';g.beginPath();g.ellipse(100,112,48,28,0,0,7);g.fill();
@@ -571,7 +600,7 @@ function art(it){const S=200,cv=document.createElement('canvas');cv.width=cv.hei
   if(it.mw){g.fillStyle='#fff';g.strokeStyle=RED;g.lineWidth=3;g.beginPath();g.roundRect(132,146,62,44,8);g.fill();g.stroke();txt('微波請按',163,159,11,RED);txt(String(it.mw),163,178,19,'#1b1f2a')}
   it._cv=cv;return cv.toDataURL()}
 const hits=[];
-function hit(cat,x,z,w,h,d){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({visible:false}));m.position.set(x,h/2,z);m.userData.cat=cat;scene.add(m);hits.push(m)}
+function hit(cat,x,z,w,h,d){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({visible:false}));m.position.set(x,h/2,z);m.userData.cat=cat;scene.add(m);hits.push(m);return m}
 [-6.6,-5.6,-4.6,-3.6,0,1].forEach(x=>{const z=x===-4.6?7.05:7.7;hit({perch:'bike',n:'機車',x,z},x,z,.55,1,1.1)}); // the parked scooters: you can sit on them
 function shelfLabel(cat){return tex(256,64,(g,w,h)=>{g.fillStyle=TEAL;g.fillRect(0,0,w,h);g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.font='900 36px "Noto Sans TC",sans-serif';g.fillText(cat.n,w/2,h/2+2)})}
 CATS.forEach(c=>c.meshes=[]);
@@ -582,35 +611,84 @@ CATS.filter(c=>c.shelf!==undefined).forEach(cat=>{
   if(hang){for(const s of[-1,1])B(.02,1.7,2.96,'#d8c9a6',s*.05,.15,0,g)}
   else TY.forEach(y=>{B(.95,.03,3,'#cfd5da',0,y,0,g);for(const s of[-1,1])B(.02,.05,3,'#fff6c8',s*.48,y-.03,0,g)});B(.98,.22,3.04,TEAL,0,1.95,0,g);
   const prod=(it,s,y,z)=>{const k=it.k;let m;
-    if(hang){B(.16,.012,.012,'#9aa2ab',s*.13,y+.3,z,g);m=B(.04,.28,.24,it.c,s*.14,y+.02,z,g)}
-    else if(k==='cup')m=C(.12,.095,.22,it.c,s*.27,y,z,g);
-    else if(k==='bowl')m=C(.155,.12,.13,it.c,s*.27,y,z,g);
-    else if(k==='can')m=C(.075,.075,.17,it.c,s*.27,y,z,g);
+    if(hang){B(.16,.012,.012,'#9aa2ab',s*.13,y+.3,z,g);m=card(it,.26,.26,g);m.position.set(s*.14,y+.17,z);m.rotation.y=s*Math.PI/2}
+    else if(k==='cup'||k==='bowl'||k==='can'){const w=k==='bowl'?.28:k==='cup'?.22:.15;m=card(it,w,w,g);m.position.set(s*.27,y+w/2,z);m.rotation.y=s*Math.PI/2}
     else if(k==='bag'){m=new THREE.Mesh(new THREE.SphereGeometry(.5,16,12),mat(it.c));m.scale.set(.13,.27,.3);m.position.set(s*.27,y+.135,z);m.rotation.z=-s*.12;if(s<0)m.rotation.y=Math.PI;m.castShadow=true;g.add(m)} // puffy chip bag, leaning back
     else m=B(.34,.27,.3,it.c,s*.27,y,z,g);return m};
-  for(let t=0;t<5;t++)for(const s of[-1,1])for(let j=0;j<8;j++){const it=cat.items[((s>0?4:0)+(j>>1)+t*3)%cat.items.length];const m=prod(it,s,TY[t]+.03,-1.26+j*.36);m.userData.it=it;m.userData.t=t;m.userData.side=s;m.userData.z=-2.36+j*.36;cat.meshes.push(m)}
+  // Allocate frontage by package width; repeat a flavour before starting the next one.
+  for(const [tier,y] of TY.entries())for(const side of [-1,1]){
+    let edge=-1.49;
+    for(let slot=0;;slot++){
+      const flavour=(side>0?4:0)+Math.floor(slot/3)+tier*3;
+      const item=cat.items[flavour%cat.items.length];
+      const width=hang ? .24 : ({cup:.24,bowl:.31,can:.15}[item.k]??.30);
+      if(edge+width>1.5)break;
+      const z=edge+width/2,mesh=prod(item,side,y+.03,z);
+      Object.assign(mesh.userData,{it:item,t:tier,side,z:g.position.z+z});
+      cat.meshes.push(mesh);
+      edge+=width+.012;
+    }
+  }
   [[-.9,'#c8955a'],[.4,'#b5854b']].forEach(([z,c])=>B(.5,.3,.6,c,rand(-.1,.1),2.17,z,g));
   B(.95,1.25,.32,'#d7dce0',0,0,1.68,g);B(.92,.24,.02,RED,0,1.27,1.85,g);
   for(let t=0;t<3;t++)for(let k=0;k<4;k++){const it=cat.items[(k+t)%cat.items.length],m=B(.2,.28,.1,it.c,-.33+k*.22,.12+t*.38,1.82,g);m.userData.it=it;m.userData.t=t;m.userData.endcap=true;cat.meshes.push(m)}
-  plane(shelfLabel(cat),.96,.24,0,2.3,1.53,0,g);hit(cat,cat.shelf,-1.1,1.1,2.2,3.1);
+  plane(shelfLabel(cat),.96,.24,0,2.3,1.53,0,g);hit(cat,cat.shelf,-1.1,1.1,2.2,3.1);hit(cat,cat.shelf,g.position.z+1.68,.95,1.3,.4).userData.endcap=true;
 });
-B(10,2.35,.8,'#e3e8eb',1.5,0,-4.65);B(10.04,.3,.84,TEAL,1.5,2.35,-4.65);
+B(4.05,2.35,.8,'#e3e8eb',-1.475,0,-4.65);B(5.95,2.35,.1,'#e3e8eb',3.5,0,-5);for(const x of[.525,6.475])B(.05,2.35,.8,'#e3e8eb',x,0,-4.65);B(10.04,.3,.84,TEAL,1.5,2.35,-4.65);
 const fresh=CATS[4],drink=CATS[3];
-B(3.8,1.75,.04,'#f4fbff',-1.5,.3,-4.23,scene,{emissive:'#e3f5ff',emissiveIntensity:.35});
-const P=[1,0,1,2,1,1,0,2];
+B(3.8,2.05,.04,'#a2afb3',-1.5,.3,-4.23);
+const trayStacks=new WeakMap();
 const TRI=new THREE.CylinderGeometry(.15,.15,.24,3);
 const FCOL=[[0,1,2,20],[20,3,0,1],[21,22,21,22],[4,5,6,7],[8,4,5,6],[9,10,11,19],[23,24,25,19],[12,13,14,15],[16,26,27,16],[17,18,17,18]]; // onigiri ×2 | rolls | sandwiches ×2 | bento ×2 | congee & pasta | chicken breast | tripe & onsen eggs
-[.35,.75,1.15,1.55].forEach((y,t)=>{B(3.8,.04,.36,'#cfd8dc',-1.5,y,-4.07);for(let j=0;j<10;j++){const it=fresh.items[FCOL[j][t]],x=-3.22+j*.37,z=-4.05;let m;if(it.k==='tri'||it.k==='sandwich'){m=new THREE.Mesh(TRI,mat(it.k==='tri'?'#f4f1e6':'#f3e2b8'));m.rotation.x=-Math.PI/2;m.position.set(x,y+.12,z);m.castShadow=true;scene.add(m); // triangle, point up, facing out
+[.35,.75,1.15,1.55,1.95].forEach((y,t)=>{B(3.8,.04,.36,'#cfd8dc',-1.5,y,-4.07);for(let j=0;j<10;j++){const it=fresh.items[FCOL[j][t%4]],x=-3.22+j*.37,z=-4.05;let m;if(it.k==='tri'||it.k==='sandwich'){m=new THREE.Mesh(TRI,mat(it.k==='tri'?'#f4f1e6':'#f3e2b8'));m.rotation.x=-Math.PI/2;m.position.set(x,y+.12,z);m.castShadow=true;scene.add(m); // triangle, point up, facing out
       B(.2,.02,.05,it.k==='tri'?'#1d2a1a':'#f6d04d',0,-.13,-.07,m);B(.1,.02,.06,it.lc||it.c,0,-.13,-.01,m)}
     else if(it.k==='vac'){B(.04,.18,.035,'#9aa7ad',x,y+.2,z-.03);m=B(.3,.31,.055,'#e9eff0',x,y+.045,z);B(.1,.035,.06,it.c,0,.135,-.002,m);C(.023,.023,.012,'#718087',0,.15,.032,m)}
     else if(it.k==='bento'){m=B(.34,.065,.3,'#252525',x,y+.04,z);const lid=new THREE.Mesh(new THREE.PlaneGeometry(.31,.27),new THREE.MeshStandardMaterial({map:packTex(it),roughness:.35,side:THREE.DoubleSide}));lid.rotation.x=-Math.PI/2;lid.position.y=.036;m.add(lid)}
     else if(it.k==='pasta'){m=C(.155,.155,.065,'#272a2c',x,y+.04,z);const lid=new THREE.Mesh(new THREE.CircleGeometry(.148,28),new THREE.MeshStandardMaterial({map:packTex(it),roughness:.35,side:THREE.DoubleSide}));lid.rotation.x=-Math.PI/2;lid.position.y=.034;m.add(lid)}
     else if(it.k==='roll'){m=B(.34,.035,.3,'#dce7e9',x,y+.04,z);for(const dx of[-.08,.08]){const roll=new THREE.Mesh(new THREE.CylinderGeometry(.055,.055,.24,12),mat('#1b3024'));roll.rotation.x=Math.PI/2;roll.position.set(dx,.07,0);m.add(roll);const end=new THREE.Mesh(new THREE.CylinderGeometry(.043,.043,.004,12),mat('#f8f6ee'));end.rotation.x=Math.PI/2;end.position.set(dx,.07,.122);m.add(end);const filling=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,.005,10),mat((it.fl||[])[0]||'#d8b58a'));filling.rotation.x=Math.PI/2;filling.position.set(dx,.07,.126);m.add(filling)}}
-    else m=B(.33,.17,.3,it.c,x,y+.04,z);m.userData.it=it;m.userData.t=t;fresh.meshes.push(m)}});
+    else m=B(.33,.17,.3,it.c,x,y+.04,z);
+    if(it.k==='tri'){
+      const band=B(.18,.012,.068,'#26392e',0,-.14,-.038,m);
+      B(.085,.01,.04,it.lc||it.c,0,-.013,.02,band);
+    }
+    Object.assign(m.userData,{it,t});
+    fresh.meshes.push(m);
+    if(it.k==='tri'||it.k==='sandwich'){
+      m.scale.y=.56;
+      m.position.z=z+.078;
+      const rear=new THREE.Mesh(m.geometry,m.material);
+      rear.position.copy(m.position);rear.rotation.copy(m.rotation);rear.scale.copy(m.scale);rear.castShadow=m.castShadow;
+      for(const detail of m.children)rear.add(detail.clone());
+      rear.userData={...m.userData};
+      rear.position.z-=.16;
+      scene.add(rear);fresh.meshes.push(rear);
+    }
+    if(it.k==='bento'||it.k==='pasta'){
+      const stack={base:m.position.y,trays:[m]};
+      trayStacks.set(m,stack);
+      for(let layer=1;layer<3;layer++){
+        // Copy mesh resources without serializing the item's cached canvas and texture.
+        const tray=new THREE.Mesh(m.geometry,m.material);
+        tray.position.copy(m.position);tray.position.y+=layer*.069;
+        tray.userData={...m.userData};tray.add(m.children[0].clone());
+        scene.add(tray);fresh.meshes.push(tray);stack.trays.push(tray);trayStacks.set(tray,stack);
+      }
+    }
+  }
+  const prices=FCOL.map(column=>fresh.items[column[t%4]].p);
+  plane(tex(1024,32,(ctx,w,h)=>{
+    ctx.fillStyle='#f6efcf';ctx.fillRect(0,0,w,h);
+    prices.forEach((price,i)=>{
+      const x=(i+.12)*w/prices.length;
+      ctx.fillStyle='#fbd862';ctx.fillRect(x,2,56,h-4);
+      ctx.fillStyle='#692819';ctx.font='bold 26px sans-serif';ctx.fillText('$'+price,x+4,25);
+    });
+  }),3.8,.047,-1.5,y+.018,-3.886);
+});
 plane(shelfLabel(fresh),1.2,.3,-1.5,2.5,-4.22);
-B(5.9,1.95,.03,'#eaf8ff',3.5,.2,-4.23,scene,{emissive:'#d7f1ff',emissiveIntensity:.5});
-[.22,.55,.88,1.21,1.54].forEach((y,r)=>{B(5.9,.03,.32,'#cfd8dc',3.5,y,-4.08);for(let d=0;d<5;d++)for(let bi=0;bi<3;bi++){const b=(bi-1)*.36,D=[[1,2,12,13],[0,3,4],[5,6,7,8],[9,10],[11,14,15,16,17,18]][d],it=drink.items[D[(r*3+bi)%D.length]],x=1.1+d*1.2+b;let m;
-  if(it.k==='carton'){m=B(.2,.26,.18,it.c,x,y+.03,-4.08);B(.2,.04,.08,'#ffffff',0,.13,0,m)}else if(it.k==='can'){m=C(.075,.075,.2,it.c,x,y+.03,-4.08);C(.06,.06,.02,'#cfcfcf',0,.1,0,m)}else{m=C(.08,.08,.28,it.c,x,y+.03,-4.08);C(.04,.04,.05,'#ffffff',0,.16,0,m)}
+B(5.9,2.15,.03,'#acb9bc',3.5,.2,-4.93);
+[.22,.55,.88,1.21,1.54].forEach((y,r)=>{B(5.9,.03,.98,'#cfd8dc',3.5,y,-4.42);for(let d=0;d<5;d++)for(let bi=0;bi<(d<2?5:6);bi++){const b=d<2?(bi-2)*.218:(bi-2.5)*.18,D=[[1,2,12,13],[0,3,4],[5,6,7,8],[9,10],[11,14,15,16,17,18]][d],it=drink.items[D[(r*2+Math.floor(bi/3))%D.length]],x=1.1+d*1.2+b;let m;
+  if(it.k==='carton'&&it.g){m=B(.15,.2,.13,it.c,x,y+.03,-4.03);const roof=B(.15,.092,.092,it.c,0,-.046,0,m);roof.position.y=.1;roof.rotation.x=Math.PI/4;B(.15,.025,.012,it.c,0,.165,0,m)}else if(it.k==='carton'){m=B(.11,.16,.07,it.c,x,y+.03,-4.03);B(.112,.01,.072,'#ffffff',0,.075,0,m)}else if(it.k==='can'){m=card(it,.17,.17);m.position.set(x,y+.115,-4.03)}else{m=C(.08,.08,.28,it.c,x,y+.03,-4.03);C(.04,.04,.05,'#ffffff',0,.16,0,m)}
   m.userData.it=it;m.userData.t=r;m.userData.door=d>1;drink.meshes.push(m)}});
 for(let d=2;d<=5;d++)B(.05,2,.06,'#b8c2c8',.5+d*1.2,.18,-3.95);B(2.4,.12,.36,'#2d3540',1.7,2.05,-4.05);B(2.4,.03,.02,'#fff6d6',1.7,2.02,-3.88,scene,{emissive:'#fff6d6',emissiveIntensity:.8});B(2.4,.14,.04,TEAL,1.7,.06,-3.9);
 /* glass doors hinge on their left edge and swing out when someone stands in front to take a drink */
@@ -642,7 +720,7 @@ const HOOD=new THREE.Group();HOOD.position.set(-5.23,1.07,-3.8);scene.add(HOOD);
   m.rotation.x=Math.PI/2;m.position.x=.28;HOOD.add(m);[-.28,.28].forEach(z=>{const e=new THREE.Mesh(new THREE.CircleGeometry(.28,20,0,Math.PI),hm);e.position.set(.28,0,z);HOOD.add(e)});B(.03,.03,.5,'#8d989f',.57,0,0,HOOD)}
 hit({counter:1,n:'櫃台'},-5,1.25,1.1,1.5,4.6);hit({seat:1,n:'座位'},2.1,4.35,3.4,1.3,1.1);
 const mag=CATS[5];B(3,.9,.12,'#d7dce0',-2.1,0,4.84);
-[.15,.45,.75].forEach((y,t)=>{B(3,.03,.3,'#cfd5da',-2.1,y,4.66);for(let k=0;k<7;k++){const it=mag.items[t?2+(k+t*2)%5:k%2];const m=B(.36,t?.4:.3,.03,it.c,-3.39+k*.43,y+.03,4.68);m.rotation.x=.35;m.userData.it=it;m.userData.t=t;mag.meshes.push(m)}});
+[.15,.45,.75].forEach((y,t)=>{B(3,.03,.3,'#cfd5da',-2.1,y,4.66);for(let k=0;k<8;k++){const it=mag.items[t?2+(Math.floor(k/2)+t*2)%5:Math.floor(k/2)%2];const m=B(.36,t?.4:.3,.03,it.c,-3.39+k*.37,y+.03,4.68);m.rotation.x=.35;m.userData.it=it;m.userData.t=t;mag.meshes.push(m)}});
 hit(mag,-2.1,4.68,3.1,1.2,.5); // window seats, clickable in customer mode
 B(.7,1.6,.6,'#c9d0d4',6.95,0,-4.6);B(.46,.32,.04,'#173a4a',6.95,1.05,-4.29,scene,{emissive:'#2bb3c0',emissiveIntensity:.4});B(.4,.04,.2,'#8d989f',6.95,.9,-4.22);
 plane(tex(128,48,(g,w,h)=>{g.fillStyle='#2b6cb0';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.font='700 32px Fredoka,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('ATM',w/2,h/2+2)}),.5,.18,6.95,1.48,-4.29);
@@ -651,18 +729,32 @@ hit({kiosk:'ibon',n:'ibon'},7,3.6,.8,1.8,.9);hit({kiosk:'print',n:'印表機'},7
 hit({self:'dog',n:'熱狗'},-5,-3.8,.8,1.4,.6);hit({self:'egg',n:'茶葉蛋'},-5,-3.05,.8,1.3,.55);hit({self:'oden',n:'關東煮'},-5,-2.35,.8,1.2,.7);
 /* every facing wears its drawn packaging on the side you see it from */
 function packTex(it){if(it._tex)return it._tex;if(!it._cv)it.img=art(it);const cv=document.createElement('canvas');cv.width=cv.height=128;const g=cv.getContext('2d');
-  g.fillStyle=it.c;g.fillRect(0,0,128,128);g.fillStyle='rgba(255,255,255,.55)';g.fillRect(0,0,128,128);g.drawImage(it._cv,0,0,128,128);
+  g.fillStyle=it.c;g.fillRect(0,0,128,128);
+  if(/carton|can|bottle/.test(it.k)){ // drinks are their own shape: print only the label, not a picture of the drink
+    if(it.lc){g.fillStyle=it.lc;g.fillRect(0,0,128,18)}g.fillStyle='#fff';g.fillRect(0,46,128,40);
+    g.fillStyle=parseInt(it.c.slice(1,3),16)>200?'#5a4630':it.c;g.font=`900 ${Math.min(30,112/it.n.length)}px sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(it.n,64,67)}
+  else{g.fillStyle='rgba(255,255,255,.55)';g.fillRect(0,0,128,128);g.drawImage(it._cv,0,0,128,128)}
   const t=new THREE.CanvasTexture(cv);t.anisotropy=4;return it._tex=t}
+function card(it,w,h,p=scene){if(!it._card){const cv=it.k==='cup'||it.k==='bowl'?(lidArt(it),it._lidCv):(it.img||(it.img=art(it)),it._cv);it._card=new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(cv),alphaTest:.5,roughness:.6})}const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),it._card);m.receiveShadow=true;p.add(m);return m}
 function packMat(it){return it._pm||(it._pm=new THREE.MeshStandardMaterial({map:packTex(it),roughness:.6}))}
 CATS.forEach(c=>c.meshes.forEach(m=>{const it=m.userData.it,ty=m.geometry.type;
+  if(it.k==='bento')return; // The separate lid already carries the artwork.
   if(ty==='BoxGeometry'){const f=c.shelf!==undefined&&!m.userData.endcap?(m.userData.side>0?0:1):4,ms=Array(6).fill(m.material);ms[f]=packMat(it);m.material=ms}
   else if(ty==='CylinderGeometry'&&m.geometry.parameters.radialSegments>3)m.material=[packMat(it),it.k==='cup'||it.k==='bowl'?mat('#f2f2f2'):m.material,m.material];
   else if(ty==='SphereGeometry')m.material=packMat(it)}));
+// one drink at the front, the rest of its row lined up behind (decor only: taking the front one leaves the row)
+drink.meshes.forEach(m=>{const it=m.userData.it,st={can:.1,bottle:.17}[it.k]??(it.g?.15:.09),u=m.userData;m.userData={};
+  for(let z=m.position.z-st;z>-4.88;z-=st){const c=m.clone();c.position.z=z;m.parent.add(c)}m.userData=u});
 CATS.forEach(c=>{for(let i=c.meshes.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[c.meshes[i],c.meshes[j]]=[c.meshes[j],c.meshes[i]]}c.max=c.stock=c.meshes.length;c.back=c.id==='fresh'?0:c.max;c.unit=Math.round(c.items.reduce((a,b)=>a+b.p,0)/c.items.length*.55)});
 function takeItem(cat,pref){if(!cat.stock)return null;let i=cat.stock-1;if(pref)for(let k=cat.stock-1;k>=0;k--)if(cat.meshes[k].userData.it===pref){i=k;break}
-  const m=cat.meshes[i];cat.meshes[i]=cat.meshes[cat.stock-1];cat.meshes[cat.stock-1]=m;m.visible=false;cat.stock--;return m.userData.it}
-function takeMesh(cat,m){const i=cat.meshes.indexOf(m);if(i<0||i>=cat.stock)return null;cat.meshes[i]=cat.meshes[cat.stock-1];cat.meshes[cat.stock-1]=m;m.visible=false;cat.stock--;return m.userData.it}
-function restockCat(cat,n=cat.max){n=Math.min(n,cat.max-cat.stock);for(let i=0;i<n;i++)cat.meshes[cat.stock+i].visible=true;cat.stock+=n;return n}
+  return takeMesh(cat,cat.meshes[i])}
+function settleTrays(stack){
+  if(!stack)return;
+  let height=stack.base;
+  for(const tray of stack.trays)if(tray.visible){tray.position.y=height;height+=.069}
+}
+function takeMesh(cat,m){const i=cat.meshes.indexOf(m);if(i<0||i>=cat.stock)return null;cat.meshes[i]=cat.meshes[cat.stock-1];cat.meshes[cat.stock-1]=m;m.visible=false;cat.stock--;settleTrays(trayStacks.get(m));return m.userData.it}
+function restockCat(cat,n=cat.max){n=Math.min(n,cat.max-cat.stock);for(let i=0;i<n;i++){const m=cat.meshes[cat.stock+i];m.visible=true;settleTrays(trayStacks.get(m))}cat.stock+=n;return n}
 /* fresh food only comes on the fresh truck at set times; everything else waits in the backroom for the once-a-shift dry goods truck */
 let DELIVS=[];const hhmm=t=>`${String(Math.floor(t/60)%24).padStart(2,'0')}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const nextDeliv=fresh=>{const d=DELIVS.find(d=>!d.done&&d.fresh===fresh);return d?hhmm(d.at):'明天 tomorrow'};
@@ -681,6 +773,43 @@ function person(shirt,skin,hair,pants,cap){const g=new THREE.Group(),legs=[],arm
   if(cap){B(.47,.12,.47,SUN,0,1.58,0,g);B(.3,.04,.22,SUN,0,1.58,.32,g)}
   const holdM=B(.24,.24,.24,'#fff',0,.74,.3,g);holdM.visible=false;g.scale.setScalar(.95);
   return{g,legs,arms,holdM}}
+// A flat microwave tray sits between two die-cut sheets lifted together at the handles.
+let bentoSlingTemplate;
+function carryBento(walker,item){
+  if(!bentoSlingTemplate){
+    const sling=new THREE.Group();
+    const sheet=new THREE.Shape();
+    sheet.moveTo(-.21,-.43);sheet.lineTo(.21,-.43);
+    sheet.quadraticCurveTo(.23,-.31,.13,-.18);
+    sheet.lineTo(.066,-.015);sheet.quadraticCurveTo(0,.055,-.066,-.015);
+    sheet.lineTo(-.13,-.18);sheet.quadraticCurveTo(-.23,-.31,-.21,-.43);
+    for(const [x,y,rx,ry] of [[0,-.043,.034,.049],[0,-.22,.084,.105],[-.118,-.328,.047,.035],[.118,-.328,.047,.035],[0,-.37,.055,.026]]){
+      const cut=new THREE.Path();
+      cut.absellipse(x,y,rx,ry,0,Math.PI*2,true,0);
+      sheet.holes.push(cut);
+    }
+    const geometry=new THREE.ShapeGeometry(sheet);
+    const plastic=mat('#83d8ed',{side:THREE.DoubleSide,transparent:true,opacity:.82,depthWrite:false});
+    for(const side of [-1,1]){
+      const handle=new THREE.Mesh(geometry,plastic);
+      handle.rotation.x=-side*.32;
+      handle.position.z=side*.018;
+      sling.add(handle);
+    }
+    B(.42,.014,.3,'#80cede',0,-.418,0,sling);
+    B(.4,.065,.28,'#333331',0,-.402,0,sling);
+    const lid=new THREE.Mesh(new THREE.PlaneGeometry(.39,.27));
+    lid.name='bento-lid';lid.rotation.x=-Math.PI/2;lid.position.y=-.335;sling.add(lid);
+    bentoSlingTemplate=sling;
+  }
+  if(!walker.bentoSling){
+    walker.bentoSling=bentoSlingTemplate.clone();
+    walker.bentoSling.position.set(-.035,-.57,.035);
+    walker.arms[0].add(walker.bentoSling);
+  }
+  walker.bentoSling.getObjectByName('bento-lid').material=packMat(item);
+  walker.bentoSling.visible=true;
+}
 /* English subtitles for everything people say, shown under the Chinese like a Taiwanese film */
 const PEN={"筷子":"Chopsticks","樂事": "Lay’s chips", "蘇打餅": "Soda crackers", "牛奶糖": "Milk caramels", "海苔洋芋片": "Seaweed chips", "乖乖": "Kuai Kuai", "巧克力棒": "Chocolate bar", "五香豆干": "Spiced tofu", "牛肉泡麵": "Beef noodles", "八寶粥": "Eight-treasure congee", "肉醬罐頭": "Canned meat sauce", "來一客 鮮蝦魚板": "Shrimp cup noodles", "韓式辣拉麵": "Korean spicy ramen", "韓式火雞面": "Korean fire chicken noodles", "肉燥碗麵": "Minced pork noodles", "台酒 麻油雞麵": "Sesame oil chicken noodles", "台酒 花雕雞麵": "Huadiao chicken noodles", "滿漢大餐 蔥燒牛肉麵": "Scallion beef noodles", "滿漢大餐 麻辣鍋牛肉麵": "Mala beef noodles", "青花驕牛肉麵": "Green Sichuan pepper beef noodles", "雨傘": "Umbrella", "輕便雨衣": "Raincoat", "面紙": "Tissues", "電池": "Batteries", "衛生棉": "Sanitary pads", "喉糖": "Throat drops", "藥膏": "Ointment", "保險套": "Condoms", "鮮奶": "Fresh milk", "無糖豆漿": "Unsweetened soy milk", "微糖豆漿": "Lightly sweet soy milk", "黑豆漿": "Black soy milk", "麥香奶茶": "Milk tea", "紅茶": "Black tea", "茶裏王": "Green tea", "礦泉水": "Water", "舒跑": "Sports drink", "可樂": "Cola", "黑松沙士": "Sarsaparilla", "台灣啤酒": "Taiwan Beer", "米漿": "Peanut rice milk", "糙米漿": "Brown rice milk", "高纖無糖豆漿": "High-fiber unsweetened soy milk","台啤水果啤酒 葡萄": "Grape beer", "台啤水果啤酒 芒果": "Mango beer", "檸檬沙瓦": "Lemon sour", "梅酒": "Plum wine", "金門高粱 小瓶": "Kinmen sorghum, small", "鮪魚飯糰": "Tuna rice ball", "肉鬆飯糰": "Pork floss rice ball", "明太子飯糰": "Mentaiko rice ball", "烤雞飯糰": "Grilled chicken rice ball", "火腿蛋三明治": "Ham & egg sandwich", "鮪魚三明治": "Tuna sandwich", "總匯三明治": "Club sandwich", "起司蛋三明治": "Cheese & egg sandwich", "燻雞三明治": "Smoked chicken sandwich", "控肉便當": "Braised pork bento", "雞腿便當": "Chicken leg bento", "排骨便當": "Pork chop bento", "皮蛋瘦肉粥": "Century egg congee", "香菇雞肉粥": "Mushroom chicken congee", "番茄肉醬義大利麵": "Bolognese", "奶油培根義大利麵": "Carbonara", "原味舒肥雞胸": "Sous-vide chicken", "麻辣牛肚": "Mala tripe", "溫泉蛋": "Onsen egg", "咖哩飯": "Curry rice", "鮪魚親子飯糰": "Tuna & egg rice ball", "海鮮豪華飯捲": "Seafood roll", "鮪魚飯捲": "Tuna roll", "麻婆豆腐飯": "Mapo tofu rice", "牛丼飯": "Beef bowl", "滑蛋牛肉飯": "Beef & egg rice", "黑胡椒舒肥雞胸": "Black pepper chicken", "檸檬舒肥雞胸": "Lemon chicken", "日報": "Daily paper", "晚報": "Evening paper", "財經週刊": "Business weekly", "時尚月刊": "Fashion monthly", "漫畫週刊": "Comics weekly", "美食雜誌": "Food magazine", "八卦週刊": "Gossip weekly"};
 const EN={'（懶得脫安全帽）':'(too lazy to take the helmet off)','買個東西就走':'Just grabbing something.',
@@ -712,7 +841,7 @@ class Walker{
       if(d<=s){this.x=t.x;this.z=t.z;this.path.shift();s-=d}else{this.x+=dx/d*s;this.z+=dz/d*s;s=0}this.moving=true}
     let da=this.face-this.rot;da=Math.atan2(Math.sin(da),Math.cos(da));this.rot+=da*Math.min(1,dt*12);
     if(this.moving)this.ph+=dt*11;const sw=this.moving?Math.sin(this.ph)*.6:0;
-    this.legs[0].rotation.x=sw;this.legs[1].rotation.x=-sw;this.arms[0].rotation.x=-sw*.7;this.arms[1].rotation.x=this.holdM.visible?-.9:sw*.7;
+    this.legs[0].rotation.x=sw;this.legs[1].rotation.x=-sw;this.arms[0].rotation.x=this.bentoSling?.visible?0:-sw*.7;this.arms[1].rotation.x=this.holdM.visible?-.9:sw*.7;
     this.g.position.set(this.x,(this.moving?Math.abs(Math.sin(this.ph))*.05:0)+gy(this.z,this.x),this.z);this.g.rotation.y=this.rot;
     if(this.sit){this.legs[0].rotation.x=this.legs[1].rotation.x=-1.5;this.g.position.y=(this.ground?-.48:.1)+gy(this.z,this.x);if(this.camp||this.eat)this.arms[0].rotation.x=this.arms[1].rotation.x=-1.1}
     if(this.stir)this.arms[1].rotation.x=-1.3+Math.sin(this.ph*3)*.35;
@@ -760,7 +889,10 @@ class Cust extends Walker{
     if(gang){this.ok='drunk';this.gang=true}
     this.camp=!student&&!this.ok&&Math.random()<(h>9&&h<18?.08:.03);
     const er=student||this.camp||gang?1:Math.random();
-    if(er<.07)this.errand='pick';else if(er<.11)this.errand='send';
+    if(er<.07){
+      this.errand='pick';
+      this.parcelDue=Math.random()<.5?0:pick([199,349,590,880,1290]);
+    }else if(er<.11)this.errand='send';
     else if(er<.18){const k=Math.random()<.5?'ibon':'print';if(!customers.some(c=>c.errand===k))this.errand=k}
     if(this.errand==='pick'||this.errand==='send')this.wants=this.wants.filter(w=>w.egg);
     if(this.errand==='send'){this.got=[{n:'店到店寄件',p:60,c:'#b5854b'}];this.holdM.material=mat('#b5854b');this.holdM.visible=true}
@@ -810,6 +942,7 @@ const ib=this.errand==='ibon';
       if(Math.random()<dt*.6)this.say(pick(['這顆比較入味…','翻翻翻','這顆太小了','底下的比較黑']),1.6);
       if((this.stirT-=dt)<=0){this.stir=false;if(!this.warned){rep=clamp(rep-.15,0,5);toast('茶葉蛋被翻得亂七八糟… Other customers saw that')}if(takeEgg()){this.got.push(SELF.egg);this.holdM.visible=true}else this.say('沒蛋了…',1.4,'No eggs left…');bump();this.next()}}
     else if(this.state==='toseat'){this.state='sit';this.sit=true;this.face=0;
+      if(this.bentoSling)this.bentoSling.visible=false;
       if(this.camp){this.holdM.material=mat('#3a3f46');this.holdM.scale.set(1.4,.15,1.1);this.holdM.position.set(0,1,.45);this.holdM.visible=true}else this.holdM.visible=false}
     else if(this.state==='sit'){if(this.camp&&Math.random()<dt*.08)this.say(pick(['借插座充個電','這邊 Wi-Fi 密碼多少？','（開視訊會議中）','再坐一下就好']),2.2);
       if((this.sitT-=dt)<=0||gmin>=END)this.standUp()}
@@ -890,7 +1023,7 @@ function updQueue(dt){const loud=customers.some(c=>c.ok==='drunk'&&c.z<5)?1.5:1;
   reg2Tick(dt);
   const f=queue[0],atReg=f&&f.slot===0&&!f.path.length&&!clerk.job;
   if(mode==='cust'){if(!atReg)return;if(f===player){if(!pco){pco={scanned:0,t:0,add:[],given:0,ht:0,bag:'n',chop:'n',pts:'y',inv:'paper',heat:'n'};clerk.say('歡迎光臨～幫您結帳',1.6);bump()}}
-    else if((autoT+=dt)>2.6){autoT=0;queue.shift();stats.served++;SFX.card();f.say(pick(['謝謝','好，謝謝。','掰掰']),1.6);if(f.gang)f.hangOut();else if(f.camp||(f.got.some(it=>fresh.items.includes(it))&&Math.random()<.35))f.sitDown();else f.leave();bump()}}
+    else if((autoT+=dt)>2.6){autoT=0;queue.shift();stats.served++;playCounterPaymentSound(f);f.say(pick(['謝謝','好，謝謝。','掰掰']),1.6);if(f.gang)f.hangOut();else if(f.camp||(f.got.some(it=>fresh.items.includes(it))&&Math.random()<.35))f.sitDown();else f.leave();bump()}}
   else if(!sess&&atReg)startSess(f)}
 /* day shift: the coworker opens the second register and calls the next in line over */
 const R2=v(-4,-.75);
@@ -898,28 +1031,44 @@ function reg2Tick(dt){if(shift!=='day')return;const r=mate.reg;
   if(!r){const c=queue[1];if(!c||c===player||mate.job||mate.path.length||c.path.length)return;
     queue.splice(1,1);mate.reg={c,t:1.5+c.got.length*.6};c.path=[v(-3.3,c.z),v(-3.3,-.75),R2];c.ax=R2.x;mate.face=Math.PI/2;mate.say('下一位這邊請～',1.6,'Next customer over here~');bump();return}
   const c=r.c;if(c.path.length)return;c.face=-Math.PI/2;if((r.t-=dt)>0)return;
-  if(mode==='store')earned+=c.got.reduce((a,it)=>a+it.p,0);stats.served++;SFX.card();c.say(pick(['謝謝','好，謝謝。','掰掰']),1.6,'');mate.say('謝謝光臨～',1.4,'Thank you~');mate.reg=null; // ponytail: coworker checkout is flawless and instant-priced, no minigame
+  if(mode==='store')earned+=c.got.reduce((a,it)=>a+it.p,0);stats.served++;playCounterPaymentSound(c);c.say(pick(['謝謝','好，謝謝。','掰掰']),1.6,'');mate.say('謝謝光臨～',1.4,'Thank you~');mate.reg=null; // ponytail: coworker checkout is flawless and instant-priced, no minigame
   if(c.gang)c.hangOut();else if(c.camp||(c.got.some(it=>fresh.items.includes(it))&&Math.random()<.35))c.sitDown();else c.leave();bump()}
 function angry(c){queue.splice(queue.indexOf(c),1);if(sess&&sess.c===c)sess=null;c.say('等太久了！不買了',2.5);rep=clamp(rep-.35,0,5);stats.lost++;c.holdM.visible=false;c.leave();SFX.bad();bump()}
 function startSess(c){const lines=c.got.map(it=>({it,sc:false,heated:false,ht:0})),bento=lines.some(l=>l.it.h);
-  const s={c,lines,wantHeat:bento&&Math.random()<.8,want:[],add:[],wantBag:Math.random()<(lines.length>=3?.3:.06),bag:false,pay:c.challengePay||pickPay(c),invWant:c.ok==='carrier'?'paper':(r=>r<.82?'carrier':r<.95?'paper':'tax')(Math.random()),taxId:String(Math.floor(1e7+Math.random()*9e7)),phase:'scan',given:0,cash:0};s.selfTap=(s.pay==='easy'||s.pay==='credit')&&Math.random()<.4;s.tapT=0;
+  const s={c,lines,wantHeat:bento&&Math.random()<.8,want:[],add:[],wantBag:Math.random()<(lines.length>=3?.3:.06),bag:false,pay:pickPay(c),invWant:c.ok==='carrier'?'paper':(r=>r<.82?'carrier':r<.95?'paper':'tax')(Math.random()),taxId:String(Math.floor(1e7+Math.random()*9e7)),phase:'scan',given:0,cash:0};s.selfTap=(s.pay==='easy'||s.pay==='credit')&&Math.random()<.4;s.tapT=0;
   if(mode==='challenge'){s.wantHeat=false;s.wantBag=false;s.selfTap=false;s.invWant=c.ok==='carrier'?'paper':'carrier'}
-  s.pts=c.errand!=='send';if(c.errand==='pick'&&s.pay!=='cash'){s.pay='credit';s.selfTap=Math.random()<.4}if(c.errand==='pick'){const code=String(100+Math.floor(Math.random()*900)),o=new Set([code]);while(o.size<4)o.add(String(100+Math.floor(Math.random()*900)));s.pkg={code,opts:[...o].sort(),ft:0,fetched:false,cod:pick([199,349,590,880,1290])}}
+  s.pts=c.errand!=='send';
+  if(c.errand==='pick'){
+    const code=String(100+Math.floor(Math.random()*900)),options=new Set([code]);
+    while(options.size<4)options.add(String(100+Math.floor(Math.random()*900)));
+    s.pkg={code,opts:[...options].sort(),due:c.parcelDue,ft:0,fetched:false};
+    s.phase='pickup';
+  }
   if(c.camp)s.want.push(EXTRAS[0]);else if(mode!=='challenge'&&!c.student&&!c.errand&&Math.random()<.2)s.want.push(pick(EXTRAS));
   if(mode!=='challenge'&&!c.student&&!c.errand&&Math.random()<(c.ok==='drunk'?.3:HR()>21?.1:.05)){s.want.push(pick(CIGS));s.cig=true;if(Math.random()<.4)s.want.push(LIGHTER)}else if(mode!=='challenge'&&!c.student&&Math.random()<.02)s.want.push(LIGHTER);
   s.minAge=s.cig?20:18;s.restr=lines.some(l=>isAlc(l.it))||!!s.cig;s.needId=s.restr&&c.young;
   const zh=[],en=[];if(bento){zh.push(s.wantHeat?'便當幫我微波':'便當不用微波');en.push(s.wantHeat?'heat the bento':'bento unheated')}
   s.want.forEach(e=>{zh.push(e.ask);en.push(e.aen)});zh.push(s.wantBag?'我要袋子':'不用袋子');en.push(s.wantBag?'I need a bag':'no bag');zh.push({carrier:'載具',paper:'紙本就好',tax:'打統編 '+s.taxId}[s.invWant]);en.push({carrier:'phone carrier',paper:'paper invoice',tax:'tax ID '+s.taxId}[s.invWant]);zh.push(PAYS[s.pay].say);en.push('pays by '+PAYS[s.pay].en);
-  if(s.pkg){zh.unshift(`我來取貨，手機末三碼 ${s.pkg.code}`);en.unshift(`parcel pickup, phone ends in ${s.pkg.code}`)}if(c.errand==='send'){zh.unshift('我要寄店到店');en.unshift('sending a parcel')}
+  if(c.errand==='send'){zh.unshift('我要寄店到店');en.unshift('sending a parcel')}
   if(s.wantPts){zh.push('我要集點');en.push('collect points')}
   if(c.ok==='drunk'){zh.push('嗝…算…算一下');en.push('*hic* ring me up')}
   if(c.ok==='big'){zh.push('我只有千元鈔喔');en.push('only have a NT$1000 bill')}
   if(c.ok==='haggle'){zh.push('這快過期了吧？算便宜一點啦');en.push('nearly expired, give me a discount')}
   s.ok=c.ok;s.cut=c.ok==='cut';if(c.ok)stats.ok++;s.hidden=c.ok==='phone';
-  s.zh=zh.join('，');s.en=en.join(' · ');sess=s;c.say(s.hidden?'喂？對啦我在超商…':s.zh,Infinity,s.hidden?'':s.en);bump()}
+  s.zh=zh.join('，');s.en=en.join(' · ');sess=s;if(s.pkg)c.say('我要取貨，手機末三碼 '+s.pkg.code,Infinity,'Parcel pickup, phone ends in '+s.pkg.code);
+  else c.say(s.hidden?'喂？對啦我在超商…':s.zh,Infinity,s.hidden?'':s.en);
+  bump()}
 const CPAY=()=>({cash:PAYS.cash,card:{n:'感應卡片',en:'tap card'},line:PAYS.line}); // customer mode: the reader takes EasyCard or credit card alike
 const PAYS={cash:{n:'現金',say:'付現',en:'cash'},easy:{n:'悠遊卡',say:'嗶悠遊卡',en:'EasyCard',tap:'感應 Tap card'},line:{n:'LINE Pay',say:'我用 LINE Pay',en:'LINE Pay',tap:'掃付款碼 Scan their code'},credit:{n:'信用卡',say:'刷卡',en:'credit card',tap:'感應信用卡 Tap credit card'}};
-function pickPay(c){if(c.ok==='big'||c.ok==='drunk')return'cash';const r=Math.random();
+function playCounterPaymentSound(customer){
+  if(customer.errand==='send'){SFX.coin();return}
+  if(customer.errand==='pick'){if(customer.parcelDue)SFX.coin();return}
+  SFX.card();
+}
+function pickPay(c){
+  if(c.errand==='send')return 'cash';
+  if(c.challengePay)return c.challengePay;
+  if(c.ok==='big'||c.ok==='drunk')return'cash';const r=Math.random();
   if(c.student)return r<.7?'easy':r<.85?'cash':'line';return r<.22?'cash':r<.52?'easy':r<.84?'line':'credit'}
 const total=s=>{const t=-comboOff(s.lines.filter(l=>l.sc).map(l=>l.it))+s.lines.reduce((a,l)=>a+(l.sc?l.it.p:0),0)+s.add.reduce((a,e)=>a+e.p,0)+(s.bag?2:0);return s.disc?Math.round(t*.9):t};
 function checkout(){const s=sess;s.T=total(s);
@@ -938,8 +1087,12 @@ function finish(){const s=sess,c=s.c;let m=c.mood,rev=s.T,short=false;
 function done(){const s=sess,c=s.c,m=s.m,short=s.short;rep=clamp(rep+(m-.6)*.35,0,5);
   let msg=m>.85?'謝謝！':m>.5?'好，謝謝。':short?'錢找錯了吧？':'……';
   if(s.ok&&m<.4){msg='我要打給你們總公司客訴！';rep=clamp(rep-.2,0,5)}
-  if(Math.random()<.04){msg='發票中獎了！';rep=clamp(rep+.2,0,5)}
   c.say(msg,2.2);if(s.bag){c.holdM.material=mat('#ffffff');c.holdM.scale.set(1.3,1.6,1.1)}
+  const warmBento=s.lines.find(line=>line.heated&&line.it.k==='bento');
+  if(warmBento){
+    carryBento(c,warmBento.it);
+    if(!s.bag)c.holdM.visible=false;
+  }
   if(s.inv)toast((s.invType==='carrier'?'發票存入手機載具 · Saved to carrier':`統一發票 AB-${String(Math.floor(Math.random()*1e8)).padStart(8,'0')}${s.invType==='tax'?' · 統編 '+s.taxId:''}`)+` · NT$${s.T}`);
   queue.shift();if(c.gang)c.hangOut();else if(c.camp||(c.got.some(it=>fresh.items.includes(it)||it.k==='oden')&&Math.random()<.35))c.sitDown();else c.leave();sess=null}
 function hush(){clerk.say('不好意思，請小聲一點喔',2.2);customers.filter(c=>c.hanging).forEach(c=>{c.quiet=true;c.hangT=Math.min(c.hangT,6);c.say(pick(['好啦好啦…','走了走了','歹勢歹勢']),1.8)});bump()}
@@ -950,18 +1103,42 @@ function renderCounter(){const el=$('#counter'),sw='';
   if(!sess){el.innerHTML=sw+(clerk.job?`<p class="idle">店員去${clerk.job.help?'幫客人弄機器':clerk.job.pack?'撿外送單':'補貨'}了，櫃台暫時沒人。`+'<small>The clerk is away. Customers in line will wait, and get impatient.</small></p>'
     :queue.length?'<p class="idle">客人走過來了…<small>A customer is walking to the register.</small></p>'
     :'<p class="idle">櫃台空空的，等客人上門。<small>Customers pick items, then line up here. Watch the shelves.</small></p>');return}
-  const s=sess,away=!!clerk.job;let h=sw+(s.hidden?`<div class="say">（講電話中，完全不理你）<small>On the phone, ignoring you. Ask, or guess.</small><button data-a="ask" ${away?'disabled':''}>請問…？ Ask</button></div>`:`<div class="say">「${s.zh}」<small>${s.en}</small></div>`);
+  const s=sess,away=!!clerk.job;if(s.phase==='pickup'){
+    const pkg=s.pkg;
+    let action;
+    if(pkg.fetched){
+      const label=pkg.due?'收現金 NT$'+pkg.due+' 並交件 · Collect cash':'交付包裹 · Hand over parcel';
+      action='<button class="pri big" data-a="handover" '+(away?'disabled':'')+'>'+label+'</button>';
+    }else if(pkg.ft>0){
+      action='<p class="paynote">找包裹中… Fetching parcel</p>';
+    }else{
+      action='<div class="row">'+pkg.opts.map(code=>`<button data-a="pkg" data-v="${code}" ${away?'disabled':''}>${code}</button>`).join('')+'</div>';
+    }
+    el.innerHTML=`<div class="say">我要取貨，手機末三碼 ${pkg.code}<small>Parcel pickup · Phone ends in ${pkg.code}</small></div><div class="line"><span class="n">${pkg.due?'取貨付款 · Cash only':'包裹已付款 · Prepaid'}</span><span class="p">NT$${pkg.due}</span></div>${action}`;
+    return;
+  }
+  let h=sw+(s.hidden?`<div class="say">（講電話中，完全不理你）<small>On the phone, ignoring you. Ask, or guess.</small><button data-a="ask" ${away?'disabled':''}>請問…？ Ask</button></div>`:`<div class="say">「${s.zh}」<small>${s.en}</small></div>`);
   if(s.ok)h+=`<p class="warn">奧客 · ${OKS[s.ok]}</p>`;
   if(s.cut&&s.phase==='scan'&&queue.length>1)h+=`<div class="row"><button data-a="kick" ${away?'disabled':''}>請排隊 Send to back of line</button></div>`;
   if(away)h+='<p class="warn">店員離開櫃台中 · Clerk away from the register</p>';
   if(s.phase==='scan'&&s.needId&&!s.idDone)h+=s.idShow?`<div class="idcard"><b>中華民國國民身分證</b><span>出生 民國 ${s.c.by} 年 ${s.c.bm} 月 ${s.c.bd} 日</span><small>今天 民國 115 年 11 月 29 日 · ${s.cig?'買菸要滿 20 歲 · Cigarettes 20+':'買酒要滿 18 歲 · Alcohol 18+'}</small></div><div class="row"><button class="pri" data-a="idok">可以賣 OK to sell</button><button data-a="idno">未成年，不能賣 Underage</button></div>`:`<p class="warn">要查證件 · Check their ID<small>買${s.cig?'菸':'酒'}的客人看起來很年輕 · They look young.</small></p><div class="row"><button data-a="id" ${away?'disabled':''}>請出示證件 Ask for ID</button></div>`;
   if(s.phase==='scan'){
-    h+=s.lines.map((l,i)=>`<div class="line"><span class="n">${l.it.n}${l.it.h?`<small>包裝標示 微波 ${l.it.mw||3} 號 · Label: microwave ${l.it.mw||3}</small>`:''}</span><span class="p">NT$${l.it.p}</span>${l.it.h?(l.kp?[1,2,3,4,5,6].map(n=>`<button data-a="mw" data-i="${i}" data-v="${n}">${n}</button>`).join(''):`<button data-a="heat" data-i="${i}" class="${l.heated?'on':''}" ${l.ht>0||l.heated||away?'disabled':''}>${l.ht>0?'微波中… Heating':l.heated?'已微波 Heated':'微波 Heat'}</button>`):''}<button data-a="scan" data-i="${i}" class="${l.sc?'on':'pri'}" ${l.sc||away?'disabled':''}>${l.sc?(isKey(l.it)?'已輸入 Keyed':'已掃 Scanned'):isKey(l.it)?'輸入 Key in':'掃描 Scan'}</button></div>`).join('');
+    h+=s.lines.map((l,i)=>{
+      const scan=`<button data-a="scan" data-i="${i}" class="${l.sc?'on':'pri'}" ${l.sc||away?'disabled':''}>${l.sc?(isKey(l.it)?'已輸入 Keyed':'已掃 Scanned'):isKey(l.it)?'輸入 Key in':'掃描 Scan'}</button>`;
+      const price=`<span class="p">NT$${l.it.p}</span>`;
+      if(!l.it.h)return `<div class="line"><span class="n">${l.it.n}</span>${price}${scan}</div>`;
+      const heat=l.kp
+        ? [1,2,3,4,5,6].map(n=>`<button data-a="mw" data-i="${i}" data-v="${n}">${n}</button>`).join('')
+        : `<button data-a="heat" data-i="${i}" class="${l.heated?'on':''}" ${l.ht>0||l.heated||away?'disabled':''}>${l.ht>0?'微波中… Heating':l.heated?'已微波 Heated':'微波 Heat'}</button>`;
+      return `<div class="line heatable-item"><span class="n">${l.it.n}<small>包裝標示 微波 ${l.it.mw||3} 號 · Label: microwave ${l.it.mw||3}</small></span>${price}<div class="item-actions">${heat}${scan}</div></div>`;
+    }).join('');
     h+=s.add.map((e,i)=>`<div class="line"><span class="n">${e.n}</span><span class="p">NT$${e.p}</span><button data-a="unadd" data-i="${i}">移除 Remove</button></div>`).join('');
-    h+=`<div class="row">${EXTRAS.concat(LIGHTER).map(e=>`<button data-a="add" data-id="${e.id}" ${away?'disabled':''}>+ ${e.n} ${e.en} ${e.p}</button>`).join('')}<button data-a="bag" class="${s.bag?'on':''}" ${away?'disabled':''}>${s.bag?'✓ ':''}袋子 Bag +2</button>${s.pkg&&!s.pkg.fetched?`</div><div class="row">${s.pkg.ft>0?'<span class="paynote">找包裹中… Fetching the parcel</span>':`包裹 末三碼 Parcel, last 3 digits ${s.pkg.opts.map(o=>`<button data-a="pkg" data-v="${o}" ${away?'disabled':''}>${o}</button>`).join('')}`}`:''}${s.cig?`</div><div class="row">香菸櫃 Cigarettes ${CIGS.map(g=>`<button data-a="cig" data-id="${g.id}" ${away?'disabled':''}>${g.k}</button>`).join('')}`:''}${s.ok==='haggle'?`<button data-a="disc" class="${s.disc?'on':''}" ${away?'disabled':''}>${s.disc?'✓ ':''}打九折 10% off</button>`:''}</div>`;
-    const ready=s.lines.length&&s.lines.every(l=>l.sc)&&!s.lines.some(l=>l.ht>0)&&!away&&(!s.pkg||s.pkg.fetched);
+    h+=`<div class="row">${EXTRAS.concat(LIGHTER).map(e=>`<button data-a="add" data-id="${e.id}" ${away?'disabled':''}>+ ${e.n} ${e.en} ${e.p}</button>`).join('')}<button data-a="bag" class="${s.bag?'on':''}" ${away?'disabled':''}>${s.bag?'✓ ':''}袋子 Bag +2</button>${s.cig?`</div><div class="row">香菸櫃 Cigarettes ${CIGS.map(g=>`<button data-a="cig" data-id="${g.id}" ${away?'disabled':''}>${g.k}</button>`).join('')}`:''}${s.ok==='haggle'?`<button data-a="disc" class="${s.disc?'on':''}" ${away?'disabled':''}>${s.disc?'✓ ':''}打九折 10% off</button>`:''}</div>`;
+    const ready=s.lines.length&&s.lines.every(l=>l.sc)&&!s.lines.some(l=>l.ht>0)&&!away;
     h+=`<div class="row">發票 Invoice ${[['paper','紙本 Paper'],['carrier','掃載具 Carrier'],['tax','打統編 Tax ID']].map(([k,n])=>`<button data-a="inv" data-v="${k}" class="${(s.invType||'paper')===k?'on':''}" ${away?'disabled':''}>${n}</button>`).join('')}</div>`;
-    h+=`<div class="total"><span>合計 Total</span><b>NT$${total(s)}</b></div><div class="row">${s.selfTap?`<p class="paynote">客人拿著${PAYS[s.pay].n}等著感應<small>They will tap the reader as soon as the total is up</small></p>`:Object.entries(PAYS).map(([k,p])=>`<button class="pri" style="flex:1" data-a="pay" data-m="${k}" ${ready?'':'disabled'}>${payL(p)}</button>`).join('')}</div><p class="tip">${s.selfTap?'客人拿著卡片，掃完就會直接感應 · Card in hand: they will tap as soon as the last item is scanned':'按客人說的付款方式結帳 · Ring up with the payment they asked for'}</p>`}
+    const sendingParcel=s.c.errand==='send';
+    const paymentOptions=sendingParcel?{cash:PAYS.cash}:PAYS;
+    h+=`<div class="total"><span>合計 Total</span><b>NT$${total(s)}</b></div><div class="row">${s.selfTap?`<p class="paynote">客人拿著${PAYS[s.pay].n}等著感應<small>They will tap the reader as soon as the total is up</small></p>`:Object.entries(paymentOptions).map(([k,p])=>`<button class="pri" style="flex:1" data-a="pay" data-m="${k}" ${ready?'':'disabled'}>${payL(p)}</button>`).join('')}</div><p class="tip">${s.selfTap?'客人拿著卡片，掃完就會直接感應 · Card in hand: they will tap as soon as the last item is scanned':sendingParcel?'店到店寄件只收現金 · Cash only for parcel shipping':'按客人說的付款方式結帳 · Ring up with the payment they asked for'}</p>`}
   else if(s.phase==='card')h+=`<div class="total"><span>合計 Total</span><b>NT$${s.T}</b></div><p class="paynote">客人拿出${s.pay==='line'?'手機的 LINE Pay 付款碼':PAYS[s.pay].n}。<small>Paying with ${PAYS[s.pay].en}.</small></p><button class="pri big" data-a="tap" ${away?'disabled':''}>${PAYS[s.pay].tap}</button>`;
   else if(s.phase==='oops')h+=`<p class="paynote">「啊！我有載具，發票可以作廢重開嗎？」<small>Invoice already printed. Void and reprint to their phone carrier?</small></p><div class="row"><button class="pri" style="flex:1" data-a="reprint" ${s.rt>0||away?'disabled':''}>${s.rt>0?'作廢重印中… Reprinting':'作廢重開 Reprint'}</button><button data-a="refuse" ${s.rt>0||away?'disabled':''}>不行喔 No</button></div>`;
   else h+=`<div class="total"><span>合計 Total</span><b>NT$${s.T}</b></div><div class="cash"><span>收到 Received</span><b>NT$${s.cash}</b></div>${s.cash<s.T?`<div class="row"><button data-a="short" ${away?'disabled':''}>錢不夠喔 That's not enough</button></div>`:''}<div class="cash"><span>你找的錢 Your change</span><b>NT$${s.given}</b></div><div class="row denoms">${[1,5,10,50,100,500].map(d=>`<button data-a="coin" data-d="${d}" ${away?'disabled':''}>${d}</button>`).join('')}</div><div class="row"><button data-a="clear">重來 Reset</button><button class="pri" style="flex:1" data-a="give" ${away?'disabled':''}>找錢 Give change</button></div>`;
@@ -971,6 +1148,7 @@ $('#counter').addEventListener('click',e=>{const b=e.target.closest('button');if
   if(a==='hush'){hush();return}
   if(a==='nostir'){noStir();return}
   if(!s)return;
+  if(s.phase==='pickup'&&a!=='pkg'&&a!=='handover')return;
   if(a==='id'){s.idShow=true;clerk.say('不好意思，請出示證件',1.6,'Sorry, may I see your ID?');s.c.say('喔，好',1.2,'Oh, sure.')}
   else if(a==='idok')s.idDone=true;
   else if(a==='idno'){s.idDone=true;const c=s.c;if(c.age<s.minAge)c.say('喔…好啦',1.6,'Oh... fine.');else{c.mood-=.35;c.say('我已經成年了欸！',1.8,"I'm an adult!")}
@@ -982,13 +1160,23 @@ $('#counter').addEventListener('click',e=>{const b=e.target.closest('button');if
   else if(a==='inv')s.invType=b.dataset.v;else if(a==='tap'||a==='give')finish();
   else if(a==='coin'){s.given+=+b.dataset.d;SFX.coin()}else if(a==='clear')s.given=0;
   else if(a==='ask'){s.hidden=false;s.c.mood-=.1;s.c.say(s.zh,Infinity,s.en)}else if(a==='disc')s.disc=!s.disc;else if(a==='cig'){s.add.push(CIGS.find(x=>x.id===b.dataset.id));SFX.scan()}else if(a==='short'){s.cash=s.full;s.c.say('喔…歹勢歹勢',1.6)}else if(a==='pts'){s.pts=!s.pts;if(s.pts)SFX.scan()}
-  else if(a==='pkg'){if(b.dataset.v!==s.pkg.code){s.c.mood-=.2;s.c.say('不是這個啦，末三碼 '+s.pkg.code,1.8,'Not that one. Last three digits '+s.pkg.code);SFX.bad()}else{s.pkg.ft=2.2;clerk.path=[v(-5.9,-2.1),v(-5.9,1.2)]}}
+  else if(a==='handover'){
+    if(s.phase!=='pickup'||!s.pkg?.fetched||clerk.job)return;
+    if(s.pkg.due)SFX.coin();
+    s.c.holdM.material=mat('#b5854b');s.c.holdM.visible=true;
+    if(s.lines.length){
+      s.phase='scan';s.c.say(s.zh,Infinity,s.en);
+    }else{
+      s.m=s.c.mood;s.inv=false;stats.served++;done();
+    }
+  }
+  else if(a==='pkg'){if(s.phase!=='pickup'||s.pkg.fetched||s.pkg.ft>0||clerk.job)return;if(b.dataset.v!==s.pkg.code){s.c.mood-=.2;s.c.say('不是這個啦，末三碼 '+s.pkg.code,1.8,'Not that one. Last three digits '+s.pkg.code);SFX.bad()}else{s.pkg.ft=2.2;clerk.path=[v(-5.9,-2.1),v(-5.9,1.2)]}}
   else if(a==='reprint')s.rt=3;else if(a==='refuse'){s.m-=.35;done()}
   else if(a==='kick'){const c=s.c,q=QS[queue.length-1];queue.shift();queue.push(c);c.slot=queue.length-1;c.path=route(c,{ax:q.x,x:q.x,z:q.z});c.ax=q.x;c.ok=null;c.mood-=.2;c.say('哼，排就排',2);queue.forEach(o=>{if(o!==c)o.pat=Math.min(1,o.pat+.15)});sess=null}
   bump()});
-function updSess(dt){const S=sess;if(S&&S.selfTap&&S.phase==='scan'&&!clerk.job&&S.lines.length&&S.lines.every(l=>l.sc)&&!S.lines.some(l=>l.ht>0)&&(!S.pkg||S.pkg.fetched)&&(!S.needId||S.idDone)&&(S.tapT+=dt)>1.2){
+function updSess(dt){const S=sess;if(S&&S.selfTap&&S.phase==='scan'&&!clerk.job&&S.lines.length&&S.lines.every(l=>l.sc)&&!S.lines.some(l=>l.ht>0)&&(!S.needId||S.idDone)&&(S.tapT+=dt)>1.2){
     S.c.say('（嗶）',1.2,'(Beep)');checkout();finish();bump()} // customer just taps the reader once the total is up
-let heating=false;const pk=sess&&sess.pkg;if(pk&&pk.ft>0&&(pk.ft-=dt)<=0){pk.ft=0;pk.fetched=true;sess.lines.push({it:{n:'取貨付款 包裹',p:pk.cod,c:'#b5854b'},sc:true,heated:false,ht:0});clerk.face=Math.PI/2;sess.c.holdM.material=mat('#b5854b');sess.c.holdM.visible=true;SFX.scan();bump()}
+let heating=false;const pk=sess&&sess.pkg;if(pk&&pk.ft>0&&(pk.ft-=dt)<=0){pk.ft=0;pk.fetched=true;clerk.face=Math.PI/2;SFX.scan();bump()}
   if(sess)for(const l of sess.lines)if(l.ht>0){heating=true;l.ht-=dt;if(l.ht<=0){l.ht=0;l.heated=true;SFX.ding();const w=l.it.mw||3;if(l.mwv<w){sess.c.mood-=.12;sess.c.say('中間還是冰的…',1.8,'Still cold in the middle...')}else if(l.mwv>w){sess.c.mood-=.12;sess.c.say('好燙！醬都噴出來了',1.8,'Too hot! The sauce burst out.')}bump()}}
   if(sess&&sess.rt>0&&(sess.rt-=dt)<=0){sess.rt=0;sess.inv=false;toast('發票作廢重開，存進載具 · Invoice reprinted to carrier');done();bump()}
   microWin.material.emissiveIntensity=heating||(pco&&pco.ht>0)?.9+Math.sin(performance.now()/90)*.2:0}
@@ -1022,7 +1210,7 @@ function interactCanvas(e){
   const c=hitAt(e);
   if(mode==='cust'&&running&&player){
     const surface=surfaceAtPointer();
-    const people=[player,clerk,mate,...customers];
+    const people=[player,clerk,mate,...customers,...smokers.filter(w=>w.g.visible)];
     player.goal=null;
     for(let object=surface?.object;object;object=object.parent){
       const cat=productOwners.get(object);
@@ -1030,34 +1218,35 @@ function interactCanvas(e){
       const person=people.find(w=>w.g===object);
       if(person===player){selfMenu();return}
       if(person){
-        if(player.state==='floorsit')standFloor();
+        if(player.state==='floorsit'||player.state==='resting')standFloor();
         if(shelfFocus)leaveShelfFocus();
         goTalk(person);
         return;
       }
     }
   }
-  if(shelfFocus){if(c===shelfFocus.cat)return;leaveShelfFocus()}if(mode==='cust'){if(player&&player.state==='floorsit')standFloor();if(c&&running&&player){if(c.counter){if(player.state==='queue')toast('排隊中 · You are in line');else if(player.state!=='walk')toast('先忙完手上的事 · Finish what you are doing');else goTo(-3.3,2.6,askCheckout)}else if(c.kiosk||c.self)goSpot(c);else if(c.hot)goSpot({self:'water',n:'熱水'})
-    else if(c.perch){let i=player.owned.findIndex(o=>o.st==='ready');if(i<0)i=player.owned.findIndex(o=>o.st==='soak'||o.read);if(i<0){toast(player.owned.length?'先把東西準備好再來坐 · Get your food ready first':'先買吃的再來坐 · Buy something to eat first');return}
-      const b=c.perch==='bike';eatAt(i,b?{pose:'perch',bike:1,x:c.x,z:c.z+.05,face:0}:{pose:'perch',x:c.x+.55,z:c.z,face:Math.PI/2})}
-    else if(c.seat){let i=player.owned.findIndex(o=>o.st==='ready');if(i<0)i=player.owned.findIndex(o=>o.st==='soak');if(i<0)toast(player.owned.length?'先去熱水機加水，泡好再來坐 · Add hot water first':'先買吃的再來坐 · Buy something to eat first');else eatAt(i)}else goShelf(c,hitP)}else if(running&&player)walkTo();return}const hw=whoAt(),al=hw&&alertOf(hw);if(al){if(al==='hush')hush();else if(clerk.job&&al==='stir')toast('店員正在忙 · The clerk is busy');else if(al==='stir')noStir();else if(crew())helpCust(hw);else toast('店員正在忙 · The clerk is busy');return}if(c?.meshes){if(!crew())toast('店員正在忙 · The clerk is busy');else if(!c.back&&c.stock<c.max)toast(`倉庫沒貨，等${c.id==='fresh'?'鮮食車':'貨車'} ${nextDeliv(c.id==='fresh')} · Backroom empty, wait for the truck`);else restock(c)}}
+  if(shelfFocus){if(c===shelfFocus.cat)return;leaveShelfFocus()}if(mode==='cust'){if(player&&(player.state==='floorsit'||player.state==='resting'))standFloor();if(c&&running&&player){if(c.counter){if(player.state==='queue')toast('排隊中 · You are in line');else if(player.state!=='walk')toast('先忙完手上的事 · Finish what you are doing');else goTo(-3.3,2.6,askCheckout)}else if(c.kiosk||c.self)goSpot(c);else if(c.hot)goSpot({self:'water',n:'熱水'})
+    else if(c.perch){let i=player.owned.findIndex(o=>o.st==='ready');if(i<0)i=player.owned.findIndex(o=>o.st==='soak'||o.read);      const b=c.perch==='bike';eatAt(i,b?{pose:'perch',bike:1,x:c.x,z:c.z+.05,face:0}:{pose:'perch',x:c.x+.55,z:c.z,face:Math.PI/2})}
+    else if(c.seat){let i=player.owned.findIndex(o=>o.st==='ready');if(i<0)i=player.owned.findIndex(o=>o.st==='soak');eatAt(i)}else goShelf(c,hitP)}else if(running&&player)walkTo();return}const hw=whoAt(),al=hw&&alertOf(hw);if(al){if(al==='hush')hush();else if(clerk.job&&al==='stir')toast('店員正在忙 · The clerk is busy');else if(al==='stir')noStir();else if(crew())helpCust(hw);else toast('店員正在忙 · The clerk is busy');return}if(c?.meshes){if(!crew())toast('店員正在忙 · The clerk is busy');else if(!c.back&&c.stock<c.max)toast(`倉庫沒貨，等${c.id==='fresh'?'鮮食車':'貨車'} ${nextDeliv(c.id==='fresh')} · Backroom empty, wait for the truck`);else restock(c)}}
 let orbitDrag=null,groundClick=null,pinch=null;const touchPoints=new Map();
 const pinchDistance=()=>{const [a,b]=[...touchPoints.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
-canvas.addEventListener('wheel',e=>{e.preventDefault();zoomTo(wantedZoom()*Math.exp(-clamp(e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1),-480,480)*.002))},{passive:false});
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoomTo(wantedZoom()*Math.exp(-clamp(e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1),-480,480)*.0015),false,e.clientX,e.clientY)},{passive:false});
 canvas.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault()});
 canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){
     if(e.button===0){groundClick={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);return}
     if(e.button!==1)return;groundClick=null;e.preventDefault();canvas.setPointerCapture(e.pointerId)
   }else if(e.pointerType==='touch'){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);if(touchPoints.size===2){pinch={distance:Math.max(1,pinchDistance()),zoom:wantedZoom()};if(orbitDrag)orbitDrag.moved=true;return}if(touchPoints.size>2)return}
-  if(orbitDrag)return;orbitDrag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:viewYaw,pitch:viewPitch,moved:false,touch:e.pointerType==='touch'}});
-canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&touchPoints.has(e.pointerId)){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch&&touchPoints.size>=2){zoomTo(pinch.zoom*pinchDistance()/pinch.distance,true);return}}
+  spin=null;if(orbitDrag)return;orbitDrag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:viewYaw,pitch:viewPitch,moved:false,touch:e.pointerType==='touch',vy:0,vp:0}});
+canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&touchPoints.has(e.pointerId)){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch&&touchPoints.size>=2){const [a,b]=[...touchPoints.values()];zoomTo(pinch.zoom*pinchDistance()/pinch.distance,true,(a.x+b.x)/2,(a.y+b.y)/2);return}}
   if(groundClick&&groundClick.id===e.pointerId&&Math.hypot(e.clientX-groundClick.x,e.clientY-groundClick.y)>12)groundClick=null;
-  if(!orbitDrag||orbitDrag.id!==e.pointerId)return;let dx=e.clientX-orbitDrag.x,dy=e.clientY-orbitDrag.y;if(!orbitDrag.moved&&Math.hypot(dx,dy)>7){orbitDrag.moved=true;viewTween=null;orbitDrag.x=e.clientX;orbitDrag.y=e.clientY;orbitDrag.yaw=viewYaw;orbitDrag.pitch=viewPitch;dx=dy=0}if(!orbitDrag.moved)return;
-  const yaw=orbitDrag.yaw-dx*.0075;viewYaw=shelfFocus?clamp(yaw,shelfFocus.yaw-.4,shelfFocus.yaw+.4):Math.atan2(Math.sin(yaw),Math.cos(yaw));viewPitch=clamp(orbitDrag.pitch+dy*.006,shelfFocus?0.12:0.3,shelfFocus?0.7:1.15);updateView();$('#view-hint').style.display='none';canvas.style.cursor='grabbing'});
+  if(!orbitDrag||orbitDrag.id!==e.pointerId)return;let dx=e.clientX-orbitDrag.x,dy=e.clientY-orbitDrag.y;if(!orbitDrag.moved&&Math.hypot(dx,dy)>7){orbitDrag.moved=true;viewTween=null;orbitDrag.x=e.clientX;orbitDrag.y=e.clientY;orbitDrag.yaw=orbitDrag.py=viewYaw;orbitDrag.pitch=orbitDrag.pp=viewPitch;orbitDrag.t=performance.now();dx=dy=0}if(!orbitDrag.moved)return;
+  // speed scales with canvas size, so a swipe across the screen turns the same on phone and 4K
+  const yaw=orbitDrag.yaw-dx*6/Math.max(320,canvas.clientWidth),pitch=orbitDrag.pitch+dy*4.5/Math.max(320,canvas.clientHeight),now=performance.now(),s=Math.max(.008,(now-orbitDrag.t)/1000);
+  orbitDrag.vy=orbitDrag.vy*.6+(yaw-orbitDrag.py)/s*.4;orbitDrag.vp=orbitDrag.vp*.6+(pitch-orbitDrag.pp)/s*.4;orbitDrag.py=yaw;orbitDrag.pp=pitch;orbitDrag.t=now;setOrbit(yaw,pitch);$('#view-hint').style.display='none';canvas.style.cursor='grabbing'});
 canvas.addEventListener('pointerup',e=>{if(e.pointerType==='touch'){touchPoints.delete(e.pointerId);if(pinch){if(touchPoints.size<2){pinch=null;orbitDrag=null}return}}
   const r=canvas.getBoundingClientRect(),inside=e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;
   if(e.button===0&&groundClick&&groundClick.id===e.pointerId){const click=groundClick;groundClick=null;if(inside&&Math.hypot(e.clientX-click.x,e.clientY-click.y)<=12)interactCanvas(e);return}
-  if(!orbitDrag||orbitDrag.id!==e.pointerId)return;const moved=orbitDrag.moved,touch=orbitDrag.touch;orbitDrag=null;canvas.style.cursor='default';if(touch&&!moved&&inside)interactCanvas(e)});
+  if(!orbitDrag||orbitDrag.id!==e.pointerId)return;const moved=orbitDrag.moved,touch=orbitDrag.touch;if(moved&&performance.now()-orbitDrag.t<70)spin={vy:clamp(orbitDrag.vy,-6,6),vp:clamp(orbitDrag.vp,-4,4)};orbitDrag=null;canvas.style.cursor='default';if(touch&&!moved&&inside)interactCanvas(e)});
 canvas.addEventListener('pointercancel',e=>{touchPoints.delete(e.pointerId);if(pinch&&touchPoints.size<2)pinch=null;if(groundClick&&groundClick.id===e.pointerId)groundClick=null;if(orbitDrag&&orbitDrag.id===e.pointerId)orbitDrag=null;canvas.style.cursor='default'});
 /* talking to strangers: awkward. Too much of it reads as harassment. */
 function whoAt(){const ws=[clerk,...(mate.g.visible?[mate]:[]),...customers.filter(c=>c.g.visible)],hs=ray.intersectObjects(ws.map(w=>w.g),true);if(!hs.length)return null;let o=hs[0].object;while(o.parent&&!ws.some(w=>w.g===o))o=o.parent;return ws.find(w=>w.g===o)}
@@ -1096,10 +1285,10 @@ function goTo(x,z,fn,w){
   player.goal={fn,w};
   player.path=path;
 }
-function goTalk(w){if(player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}goTo(w.x,w.z,()=>talkTo(w),w)}
+function goTalk(w){if(player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}if(smokers.includes(w))w.t=Math.max(w.t,20);goTo(w.x,w.z,()=>talkTo(w),w)}
 function askCheckout(){const el=$('#shelfv');player.face=-Math.PI/2;clerk.say('要結帳嗎？',1.6,'Ready to check out?');
   el.innerHTML=`<header><h2>櫃台<small>Counter</small></h2><button data-x="1">✕ 離開</button></header><div class="say">店員：「要結帳嗎？」<small>Ready to check out?</small></div><div class="row"><button class="pri" style="flex:1" data-ck="1">結帳 Check out</button><button data-x="1">還沒 Not yet</button></div>`;el.classList.remove('hide')}
-function talkTo(w){if(player.arrested)return;const n=w.talked=(w.talked||0)+1;talks++;player.face=Math.atan2(w.x-player.x,w.z-player.z);const hi=pick(HI);player.say(hi[0],1.4,hi[1]);
+function talkTo(w){if(player.arrested)return;if(smokers.includes(w)&&!player.lighter){const i=player.owned.findIndex(o=>o.st==='cig');if(i>=0){askFire(w,i);return}}const n=w.talked=(w.talked||0)+1;talks++;player.face=Math.atan2(w.x-player.x,w.z-player.z);const hi=pick(HI);player.say(hi[0],1.4,hi[1]);
   const cop=['（報警了）','(Called the police)'],r=w===clerk||w===mate?(n<4?pick(PRO):n<6?['不好意思，後面還有客人喔','Sorry, other customers are waiting.']:n<7?['再這樣我要報警了喔','Keep this up and I’ll call the police.']:cop)
     :n<3?pick(AWK):n<4?AWK[2]:cop; // ponytail: per-person count, 3rd talk = ignored, 4th = police
   setTimeout(()=>{w.say(r[0],2.4,r[1]);if(r===cop&&!w.cop){w.cop=1;SFX.bad();toast('有人報警了… · Someone called the police');callCops()}
@@ -1121,7 +1310,11 @@ const SFX={key:()=>[0,.09,.18].forEach((w,i)=>tone([1175,1319,988][i],.06,'squar
   ding:()=>tone(1568,1,'sine',.12),coin:()=>{tone(2400,.08,'triangle',.07);tone(3200,.1,'triangle',.05,.05)},bad:()=>tone(196,.3,'sawtooth',.05),
   vroom:()=>noise(1.3,220,.1,0,'bandpass'),whoosh:()=>noise(1.8,500,.14,0,'bandpass'),thunder:()=>{noise(2.8,160,.4,.35);noise(.5,900,.12,.3)},
   elise:()=>{for(const off of[0,3.4]){[659,622,659,622,659,494,587,523].forEach((f,i)=>tone(f,.3,'triangle',.07,off+i*.2));tone(440,.7,'triangle',.07,off+1.6);[262,330,440].forEach((f,i)=>tone(f,.3,'triangle',.06,off+2.1+i*.2));tone(494,.6,'triangle',.07,off+2.7)}}};
-$('#mute').addEventListener('click',()=>{muted=!muted;$('#mute').textContent=muted?'聲音 關':'聲音 開'});
+$('#mute').addEventListener('click',event=>{
+  muted=!muted;
+  event.currentTarget.setAttribute('aria-pressed',String(muted));
+  event.currentTarget.title=muted?'開啟聲音 · Unmute':'關閉聲音 · Mute';
+});
 
 /* ---------- HUD, events, sky ---------- */
 let toastT;function toast(t){const el=$('#toast'),k=t.indexOf(' · ');el.textContent=k>0?t.slice(0,k):t;if(k>0){const sm=document.createElement('small');sm.textContent=t.slice(k+3);el.appendChild(sm)}el.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('show'),2800)}
@@ -1161,7 +1354,7 @@ const MEM={am:{t:450,sh:'day',keep:()=>1},
 function startMemory(k){const M=MEM[k];gmin=M.t;END=gmin+720;DELIVS.forEach(d=>{if(d.at<=gmin)d.done=true});if(truckAt<=gmin)truckDone=true;
   fresh.meshes.slice(0,fresh.stock).forEach(m=>{if(Math.random()>M.keep(m.userData.it))takeMesh(fresh,m)});stoolsUp(k==='night');
   spawnPlayer()}
-function spawnPlayer(){player=new Walker(person('#ff8a00',pick(SKIN),pick(HAIR),'#3d5a80'),5,7.4);player.speed=2.6;player.path=[v(5,6.2),v(5,4)];player.ax=5;player.state='walk';player.basket=[];player.owned=[];player.wallet=500;
+function spawnPlayer(){player=new Walker(person('#ff8a00',pick(SKIN),pick(HAIR),'#3d5a80'),5,7.4);player.speed=2.6;player.path=[v(5,6.2),v(5,4)];player.ax=5;player.state='walk';player.basket=[];player.owned=[];player.wallet=500;player.invoiceClaim='unchecked';
   player.puffs=[0,1,2].map(i=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.06,6,4),smokeM());m.u=i/3;m.visible=false;scene.add(m);return m});
   C(.13,0,.26,SUN,0,1.95,0,player.g);setTimeout(()=>{SFX.chime();clerk.say('歡迎光臨！',1.6)},1100);bump()}
 const needU=it=>isNood(it)||it.h||it.k==='vac'||it.k==='onsen',eatable=it=>!['chop','umbrella','raincoat','tissue','battery','pads','tube','slip','paper','mag','lighter'].includes(it.k)&&!['肉醬罐頭','喉糖','保險套'].includes(it.n),isNood=it=>it.k==='cup'||it.k==='bowl';
@@ -1179,9 +1372,12 @@ function giveUpChop(){const p=player;seats[p.seat]=null;p.sit=p.eat=p.ground=fal
   if(p.autoMin){document.body.classList.remove('bmin');p.autoMin=0}$('#shelfv').classList.add('hide');p.say('沒拿餐具…',2,'No chopsticks…');toast('沒有餐具，回櫃台買一雙筷子 1 元 · No utensils. Buy chopsticks at the counter, NT$1');bump()}
 const CHOP={n:'筷子',p:1,c:'#d9b38c',k:'chop'};
 /* smoking: fine out in the arcade, a crowd nearby will glare; inside the store the clerk calls the police */
+// no lighter: the smoker out front lends one, then you light up beside them
+function askFire(s,i){const p=player;p.face=Math.atan2(s.x-p.x,s.z-p.z);s.t=Math.max(s.t,20);p.say('不好意思，借個火？',1.6,'Excuse me, got a light?');
+  setTimeout(()=>{s.face=s.rot=s.g.rotation.y=Math.atan2(p.x-s.x,p.z-s.z);s.say('來，借你',1.6,'Here you go.');setTimeout(()=>{p.fire=1;smoke(i)},900)},900)}
 function smoke(i){const p=player,o=p.owned[i];if(!o||p.state!=='walk')return;
-  if(!p.lighter){p.say('沒打火機…',1.8,'No lighter…');toast('櫃台可以加購打火機 · Buy a lighter at the counter');return}
-  p.path=[];p.cur=o;p.state='smoking';p.t=12;p.gT=1.5;$('#shelfv').classList.add('hide');p.say('（點菸）',1.4,'(Lights up)');
+  if(!p.lighter&&!p.fire){const s=smokers.find(w=>w.g.visible);if(s){s.t=Math.max(s.t,20);goTo(s.x,s.z,()=>askFire(s,i),s);return}p.say('沒打火機…',1.8,'No lighter…');toast('櫃台可以加購打火機 · Buy a lighter at the counter');return}
+  p.fire=0;p.path=[];p.cur=o;p.state='smoking';p.t=12;p.gT=1.5;$('#shelfv').classList.add('hide');p.say('（點菸）',1.4,'(Lights up)');
   if(p.z<5.1){setTimeout(()=>clerk.say('店內禁止吸菸！我要報警了',2.4,'No smoking in the store! I’m calling the police.'),700);SFX.bad();toast('在店裡抽菸… · Smoking inside the store…');callCops('smoke')}bump()}
 function sip(i){const p=player,o=p.owned[i];if(!o)return;const l=pick([['（喝一口）','(Sip)'],['哈～','Ahh~'],['（咕嚕）','(Gulp)']]);p.say(l[0],1.2,l[1]);
   if(!--o.sips){p.owned.splice(i,1);setTimeout(()=>player&&player.say('喝完了',1.4,'All gone.'),900)}bump()}
@@ -1198,7 +1394,7 @@ function meAct(a,i){const p=player;$('#shelfv').classList.add('hide');
   else if(a==='eat'){const fl=p.state==='floorsit';if(fl)p.state='walk';eatAt(i,{pose:fl?'floor':'stand',x:p.x,z:p.z})}
   else if(a==='sip')sip(i);else if(a==='smoke'){if(p.state==='floorsit')p.state='walk';smoke(i)}
   else if(a==='talk'&&p.near){standFloor();goTalk(p.near)}}
-function standFloor(){const p=player;if(p.state!=='floorsit')return;p.state='walk';p.sit=p.ground=false;bump()}
+function standFloor(){const p=player;if(p.state==='resting'){if(p.seat!=null&&seats[p.seat]===p)seats[p.seat]=null;p.seat=p.perch=null;p.state='walk';p.sit=p.ground=false;bump();return}if(p.state!=='floorsit')return;p.state='walk';p.sit=p.ground=false;bump()}
 function eatAt(i,at){const p=player;if(p.state!=='walk')return;
   if(at){if(p.z<5.1&&at.pose==='floor')setTimeout(()=>clerk.say('客人，店裡不能坐地上喔～',2,'Please do not sit on the floor in here'),900);
     p.seat=null;p.perch=at;p.cur=p.owned[i];p.state='toseat';p.path=at.x===p.x&&at.z===p.z?[]:navTo(at.x,at.z);$('#shelfv').classList.add('hide');bump();return}
@@ -1264,7 +1460,21 @@ function spotBody(t,p,hd=()=>''){let h='';
     p.odSoup=p.odSoup!==false;h=hd('關東煮','Oden · paper bowl, pick what you like, ladle some broth')+`<div class="odenwrap"><div class="oden"><i class="steam"></i><i class="steam s2"></i>${ODEN.map(([nm,pr],i)=>`<button class="cell" data-s="od" data-v="${i}" aria-label="${nm}">${[0,1,2].map(j=>`<i class="op k${i}" style="left:${12+j*28}%;top:${30+(j%2)*18}%;animation-delay:-${((i*3+j)*.37)%2.4}s"></i>`).join('')}<span>${nm} ${pr}</span>${p.od[i]?`<em>×${p.od[i]}</em>`:''}</button>`).join('')}</div>${side}</div>
       <p class="tip">先拿紙碗（大或小），點格子夾進碗裡，最後蓋上蓋子 · Grab a bowl, tap compartments to fill it, put a lid on.</p>
       <div class="row"><button data-s="odsoup" class="${p.odSoup?'on':''}">${p.odSoup?'✓ ':''}舀湯 Ladle broth</button><button data-s="odclr" ${n?'':'disabled'}>放回去 Put back</button><button class="pri" style="flex:1" data-s="oddone" ${n&&p.odBowl!=null?'':'disabled'}>裝好了 · ${n} 樣 NT$${sum}</button></div>`}
-  else if(t.kiosk==='ibon')h=hd('ibon','Kiosk · tickets and bill payment')+`<div class="prods">${IBON.map(([nm,pr],i)=>`<button class="prod" data-s="ib" data-v="${i}"><b>${i<2?'購票':'繳費'}</b><span style="color:var(--ink)">${nm}</span><span>NT$${pr.toLocaleString()}</span></button>`).join('')}</div><p class="tip">印出繳費單後，10 分鐘內拿去櫃台結帳 · Take the slip to the register within 10 minutes.</p>`;
+  else if(t.kiosk==='ibon'){
+    h=hd('ibon','票券・繳費・電子發票');
+    h+=`<div class="prods">${IBON.map(([nm,pr],i)=>`<button class="prod" data-s="ib" data-v="${i}"><b>${i<2?'購票':'繳費'}</b><span>${nm}</span><span>NT$${pr.toLocaleString()}</span></button>`).join('')}</div>
+      <p class="tip">列印繳費單後，持單到櫃台付款。<small>Print a slip and pay at the register.</small></p>
+      <h3>電子發票 · E-invoices</h3>`;
+    if(p.invoiceClaim==='unchecked'){
+      h+='<button data-s="check-invoices">查詢載具中獎發票 · Check carrier</button>';
+    }else{
+      h+='<p class="say">上期載具發票（遊戲模擬）<small>AB-03186427　六獎 NT$200<br>AB-09128703　未中獎</small></p>';
+      if(p.invoiceClaim==='winner')h+='<button data-s="print-proof">列印中獎證明聯 · Print proof</button>';
+      if(p.invoiceClaim==='printed')h+='<button data-s="claim-queue">持證明聯去櫃台 · Go to register</button>';
+      if(p.invoiceClaim==='redeemed')h+='<p>已於櫃台領取 NT$200 · Redeemed</p>';
+    }
+    if(receipts.some(r=>r.carrier))h+='<p class="tip">本次消費的載具發票尚未開獎。<small>This visit’s carrier invoices are awaiting the draw.</small></p>';
+  }
   else if(t.kiosk==='print'){p.pr=p.pr||{n:3,col:false};const P=p.pr;
     h=hd('印表機','Printer · cloud print or USB')+(p.needHelp?'<p class="warn">印表機卡紙了！<small>Paper jam. Ask the clerk to come over.</small></p><button class="pri" data-s="help">請店員幫忙 Ask the clerk</button>':
       `<div class="row"><button data-s="prcol" class="${P.col?'':'on'}">黑白 2 元/張</button><button data-s="prcol" class="${P.col?'on':''}">彩色 10 元/張</button></div><div class="row"><button data-s="prm">−</button><b style="align-self:center">${P.n} 張</b><button data-s="prp">＋</button><button class="pri" style="flex:1" data-s="prgo">列印 · NT$${P.n*(P.col?10:2)}</button></div><p class="tip">印好的單子拿去櫃台付錢 · Pay at the register.</p>`)}
@@ -1325,6 +1535,9 @@ function spotAct(b){const p=player,a=b.dataset.s,val=+b.dataset.v,add=(it,msg)=>
   else if(a==='odclr'){p.odBack=(p.odBack||0)+1;clerk.say(p.odBack>1?'跟你說過了，夾了就不能放回去！':'客人，夾了就不能放回去喔，不衛生！',2.2,p.odBack>1?'I told you, no putting it back!':'Sorry, you can’t put it back once taken. Hygiene!');SFX.bad();
     customers.filter(c=>Math.hypot(c.x-p.x,c.z-p.z)<3.5).slice(0,1).forEach(c=>setTimeout(()=>c.say('（皺眉）',1.4,'(Frowns)'),600));toast('被店員念了，只好買下來 · Scolded. Guess you are buying it')}
   else if(a==='oddone'){if(p.odBowl==null)return;if(!p.odLid)p.say(p.odSoup?'（湯晃來晃去…小心）':'（沒蓋蓋子）',1.6,p.odSoup?'(Broth sloshing… careful)':'(No lid)');p.odBowl=null;p.odLid=false;p.odN=p.od.reduce((a,b)=>a+b,0);const names=[],sum=p.od.reduce((s,c,i)=>{if(c)names.push(ODEN[i][0]+(c>1?'×'+c:''));return s+c*ODEN[i][1]},0);p.od=null;add({n:'關東煮（'+names.join('、')+(p.odSoup?'，加湯':'')+'）',p:sum,c:'#e7c36b',k:'oden',cnt:p.odN,soup:p.odSoup},'裝好一碗關東煮 · Oden cup ready');$('#shelfv').classList.add('hide');return}
+  else if(a==='check-invoices'&&p.invoiceClaim==='unchecked'){p.invoiceClaim='winner'}
+  else if(a==='print-proof'&&p.invoiceClaim==='winner'){p.invoiceClaim='printed';SFX.key();bump()}
+  else if(a==='claim-queue'&&p.invoiceClaim==='printed'){pJoinQ();return}
   else if(a==='ib'){const[nm,pr]=IBON[val];add({n:'ibon 繳費單 · '+nm,p:pr,c:'#ffffff',k:'slip'},'繳費單印出來了，拿去櫃台結帳 · Slip printed, pay at the register');$('#shelfv').classList.add('hide');return}
   else if(a==='prcol')p.pr.col=!p.pr.col;else if(a==='prm')p.pr.n=Math.max(1,p.pr.n-1);else if(a==='prp')p.pr.n=Math.min(50,p.pr.n+1);
   else if(a==='prgo'){if(Math.random()<.3){p.needHelp=true;p.helped=false;p.say('印表機卡紙了！',2)}else{const P=p.pr;add({n:`${P.col?'彩色':'黑白'}列印 ${P.n} 張`,p:P.n*(P.col?10:2),c:'#ffffff',k:'slip'},'印好了，拿去櫃台付錢 · Printed, pay at the register');$('#shelfv').classList.add('hide');return}}
@@ -1397,36 +1610,36 @@ function walkTo(){if(player.state!=='walk'){toast(player.state==='queue'?'排隊
 let shelfFocus=null,viewBeforeShelf=null,shelfOutline=null;
 function leaveShelfFocus(keepReturn=false){if(!shelfFocus&&!viewBeforeShelf)return;shelfFocus=null;if(shelfOutline)shelfOutline.visible=false;$('#panel').inert=false;$('#hud').inert=false;$('#shelf-focus').classList.add('hide');$('#shelf-focus').classList.remove('has-product');$('#product-scrim').classList.add('hide');$('#zoom-hint').classList.remove('show');document.body.classList.remove('shelf-focused');
   if(viewBeforeShelf)moveView(viewBeforeShelf.target,viewBeforeShelf.yaw,viewBeforeShelf.pitch,viewBeforeShelf.radius,viewBeforeShelf.zoom);if(!keepReturn)viewBeforeShelf=null}
-function focusShelf(cat,mesh=null){if(!viewBeforeShelf)viewBeforeShelf={target:T.clone(),yaw:viewYaw,pitch:viewPitch,radius:viewRadius,zoom:viewZoom};
-  const aisle=cat.shelf!==undefined,endcap=!!mesh?.userData.endcap,side=aisle?(player.x<cat.shelf?-1:1):0,front=cat.lz>0;
+function focusShelf(cat,mesh=null,cap=false){if(!viewBeforeShelf)viewBeforeShelf={target:T.clone(),yaw:viewYaw,pitch:viewPitch,radius:viewRadius,zoom:viewZoom};
+  const aisle=cat.shelf!==undefined,endcap=cap||!!mesh?.userData.endcap,side=aisle?(player.x<cat.shelf?-1:1):0,front=cat.lz>0;
   const target=endcap?new THREE.Vector3(cat.shelf,1.05,.72):aisle?new THREE.Vector3(cat.shelf+side*.25,1.14,clamp(player.z,-2.3,.1)):new THREE.Vector3(clamp(player.x,cat.fx[0],cat.fx[1]),1.1,front?4.68:-4.05);
   const yaw=endcap?0:aisle?side*1.43:front?Math.PI:0,z=clamp(wantedZoom(),1,5.2),near=aisle?1.45:1.25;
-  shelfFocus={cat,yaw,target,near,mesh};moveView(target,yaw,.28,VIEW_RADIUS+(near-VIEW_RADIUS)*clamp((z-1)/4.2,0,1),z);$('#shelfv').classList.add('hide');document.body.classList.add('shelf-focused');$('#zoom-hint').classList.toggle('show',!mesh&&z<2.2);renderShelfFocus()}
+  shelfFocus={cat,yaw,target,near,mesh,endcap};moveView(target,yaw,.28,VIEW_RADIUS+(near-VIEW_RADIUS)*clamp((z-1)/4.2,0,1),z);$('#shelfv').classList.add('hide');document.body.classList.add('shelf-focused');$('#zoom-hint').classList.toggle('show',!mesh&&z<2.2);renderShelfFocus()}
 function renderShelfFocus(){if(!shelfFocus)return;const {cat}=shelfFocus,m=shelfFocus.mesh&&shelfFocus.mesh.visible?shelfFocus.mesh:null,it=m&&m.userData.it,el=$('#shelf-focus');if(!m)shelfFocus.mesh=null;
   if(m){if(!shelfOutline){shelfOutline=new THREE.BoxHelper(m,SUN);scene.add(shelfOutline)}else shelfOutline.setFromObject(m);shelfOutline.visible=true}else if(shelfOutline)shelfOutline.visible=false;
   $('#panel').inert=!!it;$('#hud').inert=!!it;el.classList.toggle('has-product',!!it);$('#product-scrim').classList.toggle('hide',!it);
   if(it){el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label',it.n);el.innerHTML=`<header><div><b>${cat.n}</b><small>${cat.en}</small></div><button data-focus="dismiss" aria-label="關閉商品預覽 Close product preview">✕</button></header><div class="product-hero"><img src="${isNoodle(it)?lidArt(it):it.img||(it.img=art(it))}" alt="${it.n}"><b>${it.n}</b><small>${PEN[it.n]||''}</small><em>NT$${it.p}</em>${isCombo(it)?'<small>早餐組合 -10 · Breakfast combo</small>':''}</div><div class="product-actions"><button class="pri" data-focus="add">放進籃子 Add</button><button data-focus="dismiss">返回貨架 Back</button></div>`}
-  else{el.removeAttribute('role');el.removeAttribute('aria-modal');el.removeAttribute('aria-label');el.innerHTML=`<header><div><b>${cat.n}</b><small>${cat.en} · 點商品放大預覽</small></div><button data-focus="close">✕ 離開 Close</button></header><div class="focus-row"><button data-focus="prev" aria-label="往左看 Previous shelf">◀</button><div class="focus-item"><span>點架上的商品查看<br><small>Tap any product to see it up close</small></span></div><button data-focus="next" aria-label="往右看 Next shelf">▶</button></div>`}el.classList.remove('hide');
+  else{el.removeAttribute('role');el.removeAttribute('aria-modal');el.removeAttribute('aria-label');el.innerHTML=`<header><div><b>${cat.n}</b><small>${cat.en} · 點商品放大預覽</small></div><button data-focus="close">✕ 離開 Close</button></header><div class="focus-row"><button data-focus="prev" aria-label="往左看 Previous shelf">◀</button><div class="focus-item"><span>${cat.meshes.some(m=>m.visible&&!!m.userData.endcap===shelfFocus.endcap)?'點架上的商品查看<br><small>Tap any product to see it up close</small>':'架上空空如也<br><small>Nothing left here</small>'}</span></div><button data-focus="next" aria-label="往右看 Next shelf">▶</button></div>`}el.classList.remove('hide');
   if(it)el.querySelector('[data-focus="add"]').focus({preventScroll:true});
   else if(!el.contains(document.activeElement))el.querySelector('[data-focus="close"]').focus({preventScroll:true});
 }
 function showProduct(cat,m){if(!m.visible||!cat.meshes.includes(m))return;if(shelfFocus&&shelfFocus.cat!==cat)leaveShelfFocus(true);focusShelf(cat,m);SFX.key()}
 function productFront(cat,m){const w=new THREE.Vector3();m.getWorldPosition(w);if(m.userData.endcap)return{x:cat.shelf,z:1.4,look:v(cat.shelf,.72)};if(cat.shelf!==undefined)return{x:cat.shelf+m.userData.side*.8,z:clamp(m.userData.z,-2.3,.1),look:v(cat.shelf,m.userData.z)};return{x:clamp(w.x,cat.fx[0],cat.fx[1]),z:cat.fz||-3.5,look:v(w.x,cat.lz||-5)}}
 function inFrontOfProduct(cat,m){const s=productFront(cat,m);return Math.abs(player.x-s.x)<.8&&Math.abs(player.z-s.z)<.9}
-function goProduct(cat,m){if(player?.state==='floorsit')standFloor();if(!player||player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}if(!m.visible)return;
+function goProduct(cat,m){if(player?.state==='floorsit'||player?.state==='resting')standFloor();if(!player||player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}if(!m.visible)return;
   player.goal=null;mark.visible=false;if(inFrontOfProduct(cat,m)){const {look}=productFront(cat,m);player.face=Math.atan2(look.x-player.x,look.z-player.z);player.path=[];player.target=null;showProduct(cat,m);return}goShelf(cat,null,m)}
 $('#product-scrim').addEventListener('click',()=>{if(shelfFocus){shelfFocus.mesh=null;renderShelfFocus()}});
 $('#shelf-focus').addEventListener('click',e=>{const b=e.target.closest('[data-focus]');if(!b||!shelfFocus)return;const action=b.dataset.focus;if(action==='close'){leaveShelfFocus();return}if(action==='dismiss'){shelfFocus.mesh=null;renderShelfFocus();return}
   if(action==='prev'||action==='next'){stepShelf(shelfFocus.cat,action==='prev'?-1:1);return}
   if(action==='add'){const {cat,mesh}=shelfFocus;if(!mesh||!takeMesh(cat,mesh)){toast('這裡賣完了 · Sold out here');shelfFocus.mesh=null;renderShelfFocus();return}const it=mesh.userData.it;player.basket.push(it);player.holdM.material=mat(it.c);player.holdM.visible=true;SFX.scan();toast(`${it.n} 放進購物籃 · Added to basket`);shelfFocus.mesh=null;renderShelfFocus();bump()}});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&shelfFocus){if(shelfFocus.mesh){shelfFocus.mesh=null;renderShelfFocus()}else leaveShelfFocus()}});
-function goShelf(cat,pt,mesh=null){if(!player||player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}
+function goShelf(cat,pt,mesh=null){const cap=!mesh&&cat.shelf!==undefined&&pt&&pt.z>.45;if(!player||player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}
   if(shelfFocus)leaveShelfFocus(true);
-  let s;if(mesh)s=productFront(cat,mesh);
+  let s;if(mesh)s=productFront(cat,mesh);else if(cap)s={x:cat.shelf,z:1.4,look:v(cat.shelf,.72)};
   else if(cat.shelf!==undefined){const side=player.x<cat.shelf?-1:1,z=clamp(pt?pt.z:player.z,-2.3,.1);s={x:cat.shelf+side*.8,z,look:v(cat.shelf,z)}}
   else{const x=clamp(pt?pt.x:player.x,cat.fx[0],cat.fx[1]);s={x,z:cat.fz||-3.5,look:v(x,cat.lz||-5)}}
   const path=navTo(s.x,s.z);if(!path.length&&Math.hypot(player.x-s.x,player.z-s.z)>.4){toast('無法走到商品前 · Cannot reach this product');return}
-  player.path=path;player.look=s.look;player.target={cat,mesh};mark.visible=false;$('#shelfv').classList.add('hide');$('#zoom-hint').classList.toggle('show',!mesh&&wantedZoom()<1.3)}
+  player.path=path;player.look=s.look;player.target={cat,mesh,cap};mark.visible=false;$('#shelfv').classList.add('hide');$('#zoom-hint').classList.toggle('show',!mesh&&wantedZoom()<1.3)}
 const isCombo=it=>it.k==='tri'||it.k==='roll'||/豆漿|米漿/.test(it.n);
 function stepShelf(cat,d){const p=player;
   if(cat.shelf!==undefined){const side=p.x<cat.shelf?-1:1,z=clamp(p.z-side*d*1.6,-2.3,.1);if(Math.abs(z-p.z)<.2){toast('貨架到底了 · End of the shelf');return}goShelf(cat,v(p.x,z));return}
@@ -1467,7 +1680,7 @@ function lidArt(it){if(it._lid)return it._lid;const S=320,cv=document.createElem
   g.font=`900 ${Math.min(30,Math.floor(220/nm.length))}px "Noto Sans TC",sans-serif`;g.lineWidth=5;g.strokeStyle='rgba(0,0,0,.35)';g.strokeText(nm,160,by+20);g.fillStyle='#fff';g.fillText(nm,160,by+20);
   if(brand){g.font='900 16px "Noto Sans TC",sans-serif';g.fillStyle=c;g.fillRect(100,bag?30:36,120,24);g.fillStyle='#fff';g.fillText(brand[1],160,bag?43:49)}
   g.font='700 10px "Noto Sans TC",sans-serif';g.fillStyle='rgba(255,255,255,.9)';g.fillText('圖片僅供參考 · 熱水沖泡 3 分鐘',160,bag?296:298);g.restore();
-  return it._lid=cv.toDataURL()}
+  it._lidCv=cv;return it._lid=cv.toDataURL()}
 const isNoodle=it=>isNood(it);
 $('#shelfv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.x){$('#shelfv').classList.add('hide');return}
@@ -1519,29 +1732,40 @@ function pPay(){const P=pco;
   const ch=P.pay==='cash'?P.given-t:0;
   if(P.pay==='cash'){player.wallet-=t;SFX.coin();clerk.say(ch?`收您 ${P.given}，找您 ${ch} 元，謝謝！`:'剛好，謝謝！',2.5,ch?`${P.given} received, ${ch} change. Thank you!`:'')}else{SFX.card();clerk.say('嗶～付款成功，謝謝！',2)}
   const no=`AB-${String(Math.floor(Math.random()*1e8)).padStart(8,'0')}`;
-  receipts.push({inv:P.inv==='carrier'?'發票存入手機載具':P.inv==='tax'?`統一發票 ${no}（打統編）`:`統一發票 ${no}`,total:t,items:player.basket.map(it=>it.n).concat(P.add.map(e=>e.n)),
+  receipts.push({carrier:P.inv==='carrier',inv:P.inv==='carrier'?'發票存入手機載具':P.inv==='tax'?`統一發票 ${no}（打統編）`:`統一發票 ${no}`,total:t,items:player.basket.map(it=>it.n).concat(P.add.map(e=>e.n)),
     pay:CPAY()[P.pay].n+(ch?` · 找零 NT$${ch}`:'')+(P.pts==='y'?' · 已集點':'')});
-  player.basket.concat(P.add).sort((a,b)=>(a.k==='chop')-(b.k==='chop')).forEach(it=>{if(it.k==='chop'){const o=player.owned.find(o=>needU(o.it)&&!o.chop);if(o)o.chop=true}else if(CIGS.includes(it))player.owned.push({it,st:'cig',n:20});else if(it===LIGHTER)player.lighter=true;else if(drink.items.includes(it)||it.k==='coffee')player.owned.push({it,st:'drink',sips:3});else if(it.k==='paper'||it.k==='mag')player.owned.push({it,st:'ready',read:1});else if(eatable(it))player.owned.push({it,st:isNood(it)?'dry':'ready',t:0,chop:P.chop==='y'||!needU(it)});else player.owned.push({it,st:'packed'})});
+  player.basket.concat(P.add).sort((a,b)=>(a.k==='chop')-(b.k==='chop')).forEach(it=>{if(it.k==='chop'){const o=player.owned.find(o=>needU(o.it)&&!o.chop);if(o)o.chop=true}else if(CIGS.includes(it))player.owned.push({it,st:'cig',n:20});else if(it===LIGHTER)player.lighter=true;else if(drink.items.includes(it)||it.k==='coffee')player.owned.push({it,st:'drink',sips:3});else if(it.k==='paper'||it.k==='mag')player.owned.push({it,st:'ready',read:1});else if(eatable(it))player.owned.push({it,st:isNood(it)?'dry':'ready',sling:P.heated===true&&it.k==='bento',t:0,chop:P.chop==='y'||!needU(it)});else player.owned.push({it,st:'packed'})});
   spentP+=t;toast(player.owned.some(o=>o.st==='dry')?'付款完成！點櫃台旁熱食櫃的熱水機泡麵 · Paid. Click the hot water machine next to the register':player.owned.some(o=>o.st!=='drink')?'付款完成！點窗邊座位坐下來 · Paid. Click a window seat to sit down':`付款完成 NT$${t} · Paid`);player.holdM.material=mat(P.bag==='y'?'#ffffff':(player.basket[0]||P.add[0]||{c:'#ffffff'}).c||'#ffffff');player.holdM.visible=true;
+  const warmBento=P.heated&&player.basket.find(it=>it.k==='bento');
+  if(warmBento){
+    carryBento(player,warmBento);
+    if(P.bag!=='y')player.holdM.visible=false;
+  }
   player.basket=[];pco=null;queue.shift();player.state='walk';player.path=[v(-3.2,2.5)];player.ax=-3.2;bump()}
 /* arrow keys / WASD: screen up is away from the camera; slide along whatever you bump into */
 const KEYS={};addEventListener('keydown',e=>{if(mode!=='cust'||!running||shelfFocus?.mesh||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const k=e.key.toLowerCase();if(/^(arrow|[wasd]$)/.test(k)){KEYS[k]=1;e.preventDefault()}});
 addEventListener('keyup',e=>{KEYS[e.key.toLowerCase()]=0});addEventListener('blur',()=>{for(const k in KEYS)KEYS[k]=0});
-function keyWalk(p){if(shelfFocus?.mesh)return;const u=(KEYS.arrowup||KEYS.w?1:0)-(KEYS.arrowdown||KEYS.s?1:0),r=(KEYS.arrowright||KEYS.d?1:0)-(KEYS.arrowleft||KEYS.a?1:0);if((u||r)&&p.state==='floorsit')standFloor();if(!u&&!r||p.state!=='walk')return;
+function keyWalk(p){if(shelfFocus?.mesh)return;const u=(KEYS.arrowup||KEYS.w?1:0)-(KEYS.arrowdown||KEYS.s?1:0),r=(KEYS.arrowright||KEYS.d?1:0)-(KEYS.arrowleft||KEYS.a?1:0);if((u||r)&&(p.state==='floorsit'||p.state==='resting'))standFloor();if(!u&&!r||p.state!=='walk')return;
   if(shelfFocus)leaveShelfFocus();
   let dx=r*Math.cos(viewYaw)-u*Math.sin(viewYaw),dz=-r*Math.sin(viewYaw)-u*Math.cos(viewYaw);const d=Math.hypot(dx,dz);dx=dx/d*.3;dz=dz/d*.3;const t=v(p.x,p.z);if(free(p.x+dx,p.z,.2))t.x+=dx;if(free(t.x,p.z+dz,.2))t.z+=dz;
   p.path=[t];p.target=null;p.goal=null;mark.visible=false;$('#shelfv').classList.add('hide')}
 function updPlayer(dt){const p=player;keyWalk(p);p.step(dt);if(p.basket.length&&p.z>5.5&&p.state==='walk'&&!clerk.job&&!p.arrested&&!cop){clerk.job={chase:1,phase:'out'};clerk.path=OUT.slice();clerk.say('欸！還沒結帳喔！',2,'Hey! You haven’t paid!');SFX.bad();bump()}if(!p.path.length)mark.visible=false;
   if(p.goal&&p.goal.w&&Math.hypot(p.goal.w.x-p.x,p.goal.w.z-p.z)<1.2)p.path=[];
   if(!p.path.length&&p.goal&&p.state==='walk'){const f=p.goal.fn;p.goal=null;f()}
-  if(!p.path.length){if(p.target&&p.state==='walk'){p.face=Math.atan2(p.look.x-p.x,p.look.z-p.z);const target=p.target;p.target=null;if(target.kiosk||target.self)openSpot(target);else if(target.cat){if(target.mesh&&target.mesh.visible){if(inFrontOfProduct(target.cat,target.mesh))showProduct(target.cat,target.mesh);else toast('無法走到商品前 · Cannot reach this product')}else focusShelf(target.cat)}else focusShelf(target)}
+  if(!p.path.length){if(p.target&&p.state==='walk'){p.face=Math.atan2(p.look.x-p.x,p.look.z-p.z);const target=p.target;p.target=null;if(target.kiosk||target.self)openSpot(target);else if(target.cat){if(target.mesh&&target.mesh.visible){if(inFrontOfProduct(target.cat,target.mesh))showProduct(target.cat,target.mesh);else toast('無法走到商品前 · Cannot reach this product')}else focusShelf(target.cat,null,target.cap)}else focusShelf(target)}
     
     if(p.state==='leaving'){running=false;showCustEnd();return}
     if(p.state==='water'){p.state='filling';p.t=2;p.face=-Math.PI/2;p.holdM.material=mat(p.cur.it.c);p.holdM.visible=true;p.say('注熱水…',2)}
     else if(p.state==='toseat'){const at=p.perch;if(at&&at.pose==='perch'){p.x=at.x;p.z=at.z}p.sit=!at||at.pose!=='stand';p.ground=!!at&&at.pose==='floor';if(at&&at.face!=null)p.face=at.face;else if(!at)p.face=0;
       if(at&&at.bike&&Math.random()<.4)setTimeout(()=>{const c=customers.find(c=>c.state==='leave'||c.state==='walk')||customers[0];if(c)c.say('欸…那是我的車',1.8,'Uh… that is my scooter');else p.say('（希望車主不要出來）',1.8,'(Hope the owner does not show up)')},2500);
+      if(!p.cur){p.state='resting';p.say('（坐下來歇一下）',1.4,'(Takes a seat)')}else{ // nothing in hand: just sit
+      if(p.cur?.sling){
+        p.cur.sling=false;
+        const other=p.owned.find(o=>o.sling);
+        if(other)carryBento(p,other.it);else p.bentoSling.visible=false;
+      }
       if(!document.body.classList.contains('bmin')){document.body.classList.add('bmin');p.autoMin=1}p.holdM.material=mat(p.cur.it.c||'#ffffff');p.holdM.position.set(0,1,.45);p.holdM.scale.set(1,.8,1);p.holdM.visible=true;
-      if(p.cur.read){p.state='reading';p.eat=true;p.t=12;p.say('（攤開來看）',1.5,'(Unfolds it)')}else if(p.cur.el!==undefined){p.state='steep';p.lid=false;p.stK='';p.say('蓋著等 3 分鐘…',1.8)}else if(!p.cur.chop)noChop();else{p.state='eating';p.eat=true;p.t=['egg','dog','tri','roll'].includes(p.cur.it.k)?4:9;p.say('開動！',1.5)}bump()}
+      if(p.cur.read){p.state='reading';p.eat=true;p.t=12;p.say('（攤開來看）',1.5,'(Unfolds it)')}else if(p.cur.el!==undefined){p.state='steep';p.lid=false;p.stK='';p.say('蓋著等 3 分鐘…',1.8)}else if(!p.cur.chop)noChop();else{p.state='eating';p.eat=true;p.t=['egg','dog','tri','roll'].includes(p.cur.it.k)?4:9;p.say('開動！',1.5)}}bump()}
     else if(p.state==='trash'){p.state='walk';p.holdM.visible=false;toast('垃圾丟進垃圾桶，記得分類 · Trash sorted');bump()}}
   if(p.state==='filling'&&(p.t-=dt)<=0){p.cur.st='soak';p.cur.t=8;p.cur.el=0;const k=seats.indexOf(null);
     if(k>=0){seats[k]=p;p.seat=k;p.state='toseat';p.path=navTo(SX[k],4.1);p.ax=SX[k];toast('加好熱水，端去座位蓋著等 3 分鐘 · Take it to a seat and let it steep')}
@@ -1569,27 +1793,37 @@ function updPlayer(dt){const p=player;keyWalk(p);p.step(dt);if(p.basket.length&&
 function renderBasket(){const el=$('#basket');document.body.classList.toggle('ckout',!!(player&&pco));if(!player)return;const B=player.basket,P=pco;let h='';
   if(P){const done=P.scanned>=B.length,bento=B.some(it=>it.h),t=pTotal(),opt=(k,val,label)=>`<button data-o="${k}" data-v="${val}" class="${P[k]===val?'on':''}">${label}</button>`;
     h+=`<div class="say">店員：「${done?`這樣一共 NT$${t}`:'幫您結帳喔～'}」<small>${done?'Ask for anything you need, or just pay.':'Scanning your items…'}</small></div>`;
+    if(player.invoiceClaim==='printed')h+='<button class="pri" data-o="redeem-invoice">出示證明聯，領 NT$200 · Redeem prize</button>';
     h+=B.map((it,i)=>`<div class="line"><img class="thumb" alt="" src="${it.img||(it.img=art(it))}"><span class="n">${it.n}</span><span class="p">${i<P.scanned?'NT$'+it.p:'…'}</span></div>`).join('');
     if(done&&comboOff(B))h+=`<div class="line"><span class="n">早餐組合價 <small>Breakfast combo</small></span><span class="p">−NT$${comboOff(B)}</span></div>`;
     const nU=B.filter(needU).length;if(nU)h+=`<div class="row">餐具 Chopsticks ${opt('chop','y','要 Yes +'+nU)}${opt('chop','n','不用 No')}</div>`; // ask any time, even while scanning
-    if(done){if(bento)h+=`<div class="row">微波 Microwave ${opt('heat','y',P.ht>0?'微波中… Heating':P.heated?'已微波 Heated':'幫我微波 Heat it')}${opt('heat','n','不用 No')}</div>`;
+    if(done){if(bento)h+=`<div class="row">微波 Microwave ${opt('heat','y',P.ht>0?'微波中… Heating':P.heated?(B.some(it=>it.k==='bento')?'已微波・附便當提袋':'已微波 Heated'):'幫我微波 Heat it')}${opt('heat','n','不用 No')}</div>`;
       h+=`<div class="row">袋子 Bag ${opt('bag','y','要袋子 Yes +2')}${opt('bag','n','不用 No')}</div><div class="row">發票 Invoice ${opt('inv','carrier','載具 Carrier')}${opt('inv','paper','紙本 Paper')}${opt('inv','tax','打統編 Tax ID')}</div>`;
       h+=`<div class="row">加購 Add-ons ${EXTRAS.concat(LIGHTER).map(e=>`<button data-o="add" data-v="${e.id}" class="${P.add.includes(e)?'on':''}">${e.n} ${e.en} ${e.p}</button>`).join('')}</div><div class="row denoms">${P.cig||P.add.some(e=>CIGS.includes(e))?'香菸 Cigarettes '+CIGS.map(e=>`<button data-o="add" data-v="${e.id}" class="${P.add.includes(e)?'on':''}" title="NT$${e.p}">${e.k}號</button>`).join(''):'<button data-o="cig" data-v="1">買菸 Cigarettes</button>'}</div>`;
       h+=`<div class="row">付款 Pay ${Object.entries(CPAY()).map(([k,x])=>opt('pay',k,payL(x))).join('')}</div><div class="total"><span>合計 Total</span><b>NT$${t}</b></div>`;
       const ready=P.pay&&(B.length||P.add.length)&&!(P.ht>0);
       h+=P.pay==='cash'?`<div class="cash"><span>你拿出 You hand over</span><b>NT$${P.given}</b></div><p class="tip">錢包現金 NT$${player.wallet.toLocaleString()}${player.wallet<t?' · 現金不夠，去 ATM 領錢或改用其他付款 · Not enough cash':''}</p><div class="row denoms">${[1000,500,100,50,10,5,1].map(d=>`<button data-o="give" data-v="${d}" ${P.given+d>player.wallet?'disabled':''}>${d}</button>`).join('')}</div><div class="row"><button data-o="give" data-v="0">收回 Take back</button><button class="pri" style="flex:1" data-o="paynow" ${ready&&P.given>=t?'':'disabled'}>付錢 Pay</button></div>`
         :`<button class="pri big" data-o="paynow" ${ready?'':'disabled'}>${P.pay?CPAY()[P.pay].n+' 付款 Pay':'選付款方式 Choose how to pay'}</button>`}}
-  else if({water:1,filling:1,toseat:1,steep:1,eating:1,reading:1,smoking:1,trash:1}[player.state])h=`<p class="idle">${{water:'走去熱水機…',filling:'注熱水中…',toseat:'端去座位…',steep:'坐著等泡麵…掀開蓋子看看泡好了沒',eating:'坐在窗邊吃東西 🍜',reading:'坐在窗邊看報紙…',smoking:'抽菸中…',trash:'拿去丟垃圾…'}[player.state]}<small>${{water:'Heading to the hot water dispenser.',filling:'Filling with hot water.',toseat:'Carrying it to a seat.',steep:'Waiting at the seat for the noodles to steep.',eating:'Eating at the window seat.',reading:'Reading at the window seat.',smoking:'Having a smoke.',trash:'Taking the trash to the bins.'}[player.state]}</small></p>`;
+  else if({water:1,filling:1,toseat:1,steep:1,eating:1,reading:1,smoking:1,trash:1,resting:1}[player.state])h=`<p class="idle">${{water:'走去熱水機…',filling:'注熱水中…',toseat:'端去座位…',steep:'坐著等泡麵…掀開蓋子看看泡好了沒',eating:'坐在窗邊吃東西 🍜',reading:'坐在窗邊看報紙…',smoking:'抽菸中…',trash:'拿去丟垃圾…',resting:'坐著休息…點地板起身'}[player.state]}<small>${{water:'Heading to the hot water dispenser.',filling:'Filling with hot water.',toseat:'Carrying it to a seat.',steep:'Waiting at the seat for the noodles to steep.',eating:'Eating at the window seat.',reading:'Reading at the window seat.',smoking:'Having a smoke.',trash:'Taking the trash to the bins.',resting:'Resting. Click the floor to get up.'}[player.state]}</small></p>`;
   else if(player.state==='queue')h=`<p class="idle">排隊結帳中…前面還有 ${queue.indexOf(player)} 人<small>Waiting in line.</small></p>`;
   else{h=B.length?B.map((it,i)=>`<div class="line"><img class="thumb" alt="" src="${it.img||(it.img=art(it))}"><span class="n">${it.n}<small>${PEN[it.n]||''}</small></span><span class="p">NT$${it.p}</span><button data-o="rm" data-v="${i}">放回 Put back</button></div>`).join('')+(comboOff(B)?`<div class="line"><span class="n">早餐組合價 <small>Breakfast combo</small></span><span class="p">−NT$${comboOff(B)}</span></div>`:'')+`<div class="total"><span>小計 Subtotal</span><b>NT$${B.reduce((a,it)=>a+it.p,0)-comboOff(B)}</b></div>`
       :'<p class="idle">購物籃是空的。<small>Click a shelf in the store to walk over and browse.</small></p>';
     h+=`<div class="row"><button class="pri" style="flex:1" data-o="queue" ${player.state==='walk'?'':'disabled'}>去結帳 Check out</button><button data-o="leave" ${B.length||player.state!=='walk'?'disabled':''}>離開 Leave</button></div>`;
     if(B.length)h+='<p class="tip">結帳後才能離開喔 · Pay before you leave.</p>';h+=`<p class="tip">錢包現金 NT$${player.wallet.toLocaleString()} · 熱狗、茶葉蛋、關東煮、熱水在櫃台旁的熱食櫃；ibon、印表機在門口右邊，ATM 在飲料櫃旁，都可以點。<small style="display:block">Cash NT$${player.wallet.toLocaleString()} · Hot dogs, tea eggs, oden and hot water are next to the register. ibon and the printer are right of the door, the ATM by the drinks. Click any of them.</small></p>`}
   if(player.state==='queue')h+='<button data-o="cancelqueue">繼續逛店 · Return to shopping</button>';
-  if(player.owned.length)h+='<h2 style="margin-top:14px">你買的<small>Your stuff</small></h2>'+player.owned.map((o,i)=>`<div class="line"><img class="thumb" alt="" src="${o.it.img||(o.it.img=art(o.it))}"><span class="n">${o.it.n}${o.chop===false?'<small>沒有餐具 No chopsticks</small>':''}</span>${o.chop===false&&!player.basket.some(it=>it.k==='chop')?`<button data-o="buy-chopsticks" ${player.state==='walk'?'':'disabled'}>拿筷子 +1</button>`:''}${o.st==='packed'?'<small>已購買 · Purchased</small>':o.st==='dry'?`<button data-o="water" data-v="${i}" ${player.state==='walk'?'':'disabled'}>加熱水 Hot water</button>`:o.st==='soak'?`<span class="p">泡著… Steeping ${Math.ceil(o.t)}s</span>`:o.st==='cig'?`<span class="p">剩 ${o.n} 根</span><button data-o="smoke" data-v="${i}" ${player.state==='walk'?'':'disabled'}>抽一根 Smoke</button>`:o.st==='drink'?`<button data-o="sip" data-v="${i}" ${player.state==='leaving'?'disabled':''}>喝一口 Sip</button>`:`<button class="pri" data-o="eat" data-v="${i}" ${player.state==='walk'||player.state==='floorsit'?'':'disabled'}>${o.read?'坐下來看 Sit & read':'坐下來吃 Sit & eat'}</button>`}</div>`).join('');
+  if(player.owned.length)h+='<h2 style="margin-top:14px">你買的<small>Your stuff</small></h2>'+player.owned.map((o,i)=>`<div class="line"><img class="thumb" alt="" src="${o.it.img||(o.it.img=art(o.it))}"><span class="n">${o.it.n}${o.sling?'<small>附隔熱提袋 · Heat-safe carrier</small>':''}${o.chop===false?'<small>沒有餐具 No chopsticks</small>':''}</span>${o.chop===false&&!player.basket.some(it=>it.k==='chop')?`<button data-o="buy-chopsticks" ${player.state==='walk'?'':'disabled'}>拿筷子 +1</button>`:''}${o.st==='packed'?'<small>已購買 · Purchased</small>':o.st==='dry'?`<button data-o="water" data-v="${i}" ${player.state==='walk'?'':'disabled'}>加熱水 Hot water</button>`:o.st==='soak'?`<span class="p">泡著… Steeping ${Math.ceil(o.t)}s</span>`:o.st==='cig'?`<span class="p">剩 ${o.n} 根</span><button data-o="smoke" data-v="${i}" ${player.state==='walk'?'':'disabled'}>抽一根 Smoke</button>`:o.st==='drink'?`<button data-o="sip" data-v="${i}" ${player.state==='leaving'?'disabled':''}>喝一口 Sip</button>`:`<button class="pri" data-o="eat" data-v="${i}" ${player.state==='walk'||player.state==='floorsit'?'':'disabled'}>${o.read?'坐下來看 Sit & read':'坐下來吃 Sit & eat'}</button>`}</div>`).join('');
   if(receipts.length)h+='<h2 style="margin-top:14px">發票<small>Receipts</small></h2>'+receipts.map(r=>`<div class="say">${r.inv} · NT$${r.total}<small>${r.items.join('、')} · ${r.pay}</small></div>`).join('');
   if(h!==basK){basK=h;el.innerHTML=h}}
 $('#basket').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!player||!running)return;const o=b.dataset.o,val=b.dataset.v,P=pco;
+  if(o==='redeem-invoice'){
+    if(!P||player.state!=='queue'||player.invoiceClaim!=='printed')return;
+    player.invoiceClaim='redeemed';
+    player.wallet+=200;
+    SFX.coin();
+    if(!player.basket.length&&!P.add.length)leaveQueue();
+    toast('已領取發票獎金 NT$200 · Prize collected');
+    bump();return;
+  }
   if(o==='cancelqueue')leaveQueue();else if(o==='water')waterFor(+val);else if(o==='sip')sip(+val);else if(o==='smoke')smoke(+val);else if(o==='buy-chopsticks'){player.basket.push(CHOP);toast('筷子放進購物籃，去櫃台結帳 · Chopsticks in the basket, pay at the counter')}else if(o==='eat'){if(player.state==='floorsit')meAct('eat',+val);else eatAt(+val)}else if(o==='rm')putBack(+val);else if(o==='queue')pJoinQ();
   else if(o==='leave'){finishBrowsing();player.state='leaving';player.path=navTo(5,4).concat([v(5,6.2),v(10.5,6.2)]);player.ax=5;$('#shelfv').classList.add('hide');clerk.say('謝謝光臨～',1.6)}
   else if(P){if(o==='give'){P.given=+val?P.given+ +val:0;SFX.coin()}
@@ -1624,15 +1858,32 @@ $('#deliv').addEventListener('click',e=>{if(e.target.closest('button'))packOrder
 const smokeM=()=>new THREE.MeshBasicMaterial({color:'#e8e8e8',transparent:true,opacity:0,depthWrite:false});
 const smokers=[[-8.3,6.1,.6],[8.4,6.0,-.7]].map(([x,z,r])=>{const w=new Walker(person(pick(SHIRT),pick(SKIN),pick(HAIR),pick(PANTS)),x,z);w.face=w.rot=r;w.t=rand(3,20);w.g.visible=false;
   w.puffs=[0,1,2,3].map(i=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.07,6,4),smokeM());m.u=i/4;scene.add(m);return m});return w});
+/* daytime Taipei: a dog in a pet stroller (most) or on a leash (fewer), strolling past under the arcade */
+function pup(c){const d=new THREE.Group();B(.16,.13,.3,c,0,.12,0,d);B(.15,.14,.14,c,0,.22,.17,d);B(.05,.03,.05,'#1d1d1d',0,.25,.25,d);for(const s of[-1,1])B(.04,.07,.03,c,s*.05,.34,.15,d);B(.03,.03,.1,c,0,.2,-.18,d);
+  return{d,legs:[[-1,-1],[-1,1],[1,-1],[1,1]].map(([a,b])=>B(.04,.12,.04,c,a*.05,0,b*.1,d))}}
+const dogOut=(()=>{const w=new Walker(person(pick(SHIRT),pick(SKIN),pick(HAIR),pick(PANTS)),-12,7.2);w.g.visible=false;
+  const st=new THREE.Group();B(.42,.32,.55,'#e98fb0',0,.42,1.05,st);const cn=new THREE.Mesh(new THREE.SphereGeometry(.26,12,8,0,Math.PI*2,0,Math.PI/2),mat('#c9577f'));cn.scale.set(.82,.75,.7);cn.position.set(0,.74,.9);st.add(cn);
+  for(const x of[-.19,.19])for(const z of[.85,1.25]){B(.03,.36,.03,'#555',x,.06,z,st);const wh=C(.07,.07,.04,'#222',x,0,z,st);wh.rotation.z=Math.PI/2;wh.position.y=.07}
+  for(const x of[-.2,.2]){const b=B(.03,.32,.03,'#333',x,.6,.67,st);b.rotation.x=-.8}B(.46,.03,.03,'#333',0,.93,.56,st);
+  const sp=pup(pick(['#f2e6d0','#fff','#c9883f']));sp.d.position.set(0,.45,1);sp.d.scale.setScalar(1.3);st.add(sp.d);
+  const lp=pup(pick(['#c9883f','#2a2a2a','#f2e6d0']));lp.d.position.set(.5,0,1.05);
+  const leash=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(.32,.6,.24),new THREE.Vector3(.5,.3,1.22)]),new THREE.LineBasicMaterial({color:'#e8412c'}));
+  w.g.add(st,lp.d,leash);return{w,st,lp,leash,t:rand(5,15)}})();
+function stepDogOut(dt){const D=dogOut,w=D.w;
+  if(!w.g.visible){if((D.t-=dt)>0)return;D.t=rand(15,40);const h=HR();if(h<7.5||h>18.5||raining)return;
+    const pram=Math.random()<.75,dir=Math.random()<.5?1:-1;D.st.visible=pram;D.lp.d.visible=D.leash.visible=!pram;w.x=dir>0?-11:12;w.z=7.2;w.path=[v(dir>0?12:-11,7.2)];w.speed=pram?1.1:1.4;w.g.visible=true;return}
+  w.step(dt);if(D.st.visible)w.arms[0].rotation.x=w.arms[1].rotation.x=-1.2;else w.arms[1].rotation.x=-.4;
+  const a=Math.sin(w.ph*1.6)*.5;D.lp.legs.forEach((l,i)=>l.rotation.x=i%3?a:-a);if(!w.path.length)w.g.visible=false}
 function ambient(dt){
   if(flash>0)flash=Math.max(0,flash-dt*3);hemi.intensity=.9-night*.55+flash*1.6;
   if((bigT-=dt)<=0){bigT=rand(6,16);const b=BIGS.find(b=>!b.g.visible);if(b){b.dir=Math.random()<.5?1:-1;b.g.position.set(-b.dir*17,-STEP,b.dir>0?11.35:10);b.g.rotation.y=b.dir>0?0:Math.PI;b.g.visible=true;b.v=rand(9,13);setTimeout(SFX.whoosh,900)}}
   BIGS.forEach(b=>{if(!b.g.visible)return;b.g.position.x+=b.dir*b.v*dt;if(Math.abs(b.g.position.x)>17.5)b.g.visible=false});
+  stepDogOut(dt);
   smokers.forEach(w=>{if((w.t-=dt)<=0){w.g.visible=!w.g.visible;w.t=w.g.visible?rand(25,50):rand(8,25)}
     w.step(dt);const puff=Math.sin(performance.now()/900+w.x)>.6;w.arms[1].rotation.x=puff?-2.5:-.7;
     w.puffs.forEach(m=>{m.visible=w.g.visible;m.u=(m.u+dt*.35)%1;const hx=w.x+Math.sin(w.rot)*.15;m.position.set(hx+m.u*.3,1.55-STEP+m.u*1.1,w.z+Math.cos(w.rot)*.15);m.scale.setScalar(1+m.u*3);m.material.opacity=.45*(1-m.u)})})}
 const pv=new THREE.Vector3();
-function bubbles(){for(const w of[clerk,mate,...customers,...(courier?[courier]:[]),...(player?[player]:[]),...(cop?[cop]:[])]){const showPat=w.state==='queue'&&w!==player,txt=w.sayText;
+function bubbles(){for(const w of[clerk,mate,...customers,...(courier?[courier]:[]),...(player?[player]:[]),...(cop?[cop]:[]),...smokers.filter(s=>s.g.visible)]){const showPat=w.state==='queue'&&w!==player,txt=w.sayText;
   if(!txt&&alertOf(w)){if(w._k!=='!'){w._k='!';w.el.className='bub bang';w.el.textContent='!'}}else{
   if(!txt&&!showPat){if(w._k!==''){w._k='';w.el.className='bub hide'}continue}
   const p=showPat?Math.max(0,Math.round(w.pat*20)):-1,en=txt&&w.sayEn||'',k=txt+'|'+p+en;
@@ -1640,7 +1891,7 @@ function bubbles(){for(const w of[clerk,mate,...customers,...(courier?[courier]:
   pv.set(w.x,2.05,w.z).project(cam);w.el.style.transform=`translate(${(pv.x+1)/2*W}px,${(1-pv.y)/2*H}px) translate(-50%,-100%)`}}
 function reset(sh){
   clearInterval(pourT);pourT=0;spot=null;
-  viewTween=null;viewYaw=VIEW_YAW;viewPitch=VIEW_PITCH;viewRadius=VIEW_RADIUS;viewZoom=1;T.set(.6,.4,1);updateView();
+  viewTween=spin=null;viewYaw=VIEW_YAW;viewPitch=VIEW_PITCH;viewRadius=VIEW_RADIUS;viewZoom=1;T.copy(HOME);updateView();
   mark.visible=false;
   document.body.classList.remove('bmin','ckout');
   $('#zoom-hint').classList.remove('show');
