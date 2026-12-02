@@ -257,6 +257,12 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
 .menu-b em{font:700 13px Fredoka,sans-serif;font-style:normal;background:#00000040;border-radius:8px;padding:4px 8px;color:#7dffc0;white-space:nowrap}
 .menu-b:hover:not(:disabled){background:var(--teal);transform:translateX(6px)}
 .menu-b.nt:hover:not(:disabled){background:#33427a}
+.menu-b.selecting{position:relative;isolation:isolate;overflow:hidden;background:#ffc93c!important;color:#17232b!important;border-color:#fff;box-shadow:0 0 0 3px #ffc93c88,0 0 28px #ffc93c99;animation:menu-select .4s ease-out both}
+.menu-b.selecting small,.menu-b.selecting em{color:#17232b}
+.menu-b.selecting::after{content:"";position:absolute;inset:-50%;border:3px solid #fff9;border-radius:50%;pointer-events:none;animation:menu-ring .4s ease-out both}
+@keyframes menu-select{0%{transform:scale(1)}45%{transform:scale(1.035)}100%{transform:scale(1.015)}}
+@keyframes menu-ring{0%{transform:scale(.12);opacity:.9}100%{transform:scale(1);opacity:0}}
+@media(prefers-reduced-motion:reduce){.menu-b.selecting,.menu-b.selecting::after{animation:none}}
 .menu-h{font:800 12px Fredoka,"Noto Sans TC",sans-serif;letter-spacing:.2em;color:#8f9bad;margin:16px 0 0}
 .card .sum div{background:#ffffff10;border:1px solid #ffffff14}
 .menu-b.featured{background:linear-gradient(110deg,#0b9b8a,#086e68);border-color:#75ffe0;min-height:70px;box-shadow:inset 0 -4px 0 #06544e,0 0 24px #0b9b8a66}
@@ -2069,12 +2075,18 @@ $('#overlay').addEventListener('click',e=>{
   $('#overlay').classList.add('hide');
   $('#pause-game').focus();
 });
-$('#overlay').addEventListener('click',e=>{const sb=e.target.closest('[data-shift]');if(!sb)return;paused=false;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(err){}
+let selectingShift=false;
+$('#overlay').addEventListener('click',e=>{const sb=e.target.closest('[data-shift]');if(!sb||selectingShift)return;
+  selectingShift=true;sb.classList.add('selecting');
+  try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume();SFX.key()}catch(err){}
+  setTimeout(()=>{selectingShift=false;sb.classList.remove('selecting');startShift(sb.dataset.shift)},matchMedia('(prefers-reduced-motion:reduce)').matches?0:400)
+});
+function startShift(md){paused=false;
   if(shelfFocus||viewBeforeShelf)leaveShelfFocus();
-  const md=sb.dataset.shift,mem=md.startsWith('cust-')?MEM[md.slice(5)]:null;mode=mem?'cust':md==='challenge'?'challenge':'store';reset(mem?mem.sh:md==='challenge'?'night':md);document.body.classList.toggle('custmode',mode==='cust');document.body.classList.toggle('challenge-mode',mode==='challenge');$('#overlay').classList.add('hide');running=true;
+  const mem=md.startsWith('cust-')?MEM[md.slice(5)]:null;mode=mem?'cust':md==='challenge'?'challenge':'store';reset(mem?mem.sh:md==='challenge'?'night':md);document.body.classList.toggle('custmode',mode==='cust');document.body.classList.toggle('challenge-mode',mode==='challenge');$('#overlay').classList.add('hide');running=true;
   if(mode==='challenge'){challengeDate=taipeiDay();challengeTime=0;challengeNext=0;challengeLineup=challengeRoster();gmin=24*60+137;END=gmin+CHALLENGE_SECONDS;gangDone=true;truckAt=Infinity;orderT=Infinity;$('#seconds-left').textContent='90s';toast('02:17 半夜尖峰！90 秒內服務客人 · Midnight rush: serve as many customers as you can');return}
   if(mode==='cust'){startMemory(md.slice(5));toast('你是客人！點地板或用方向鍵 WASD 走路，點貨架看眼前的商品，熱水機、茶葉蛋、關東煮、ibon、印表機、ATM 都能用 · Click the floor or use arrow keys to walk, click a shelf to see what is in front of you');return}
-  toast(shift==='day'?'早安！07:00 開店了 · Good morning, the store is open':'19:00 晚班交接，辛苦了 · Night shift starts')});
+  toast(shift==='day'?'早安！07:00 開店了 · Good morning, the store is open':'19:00 晚班交接，辛苦了 · Night shift starts')}
 
 /* ---------- loop ---------- */
 let last=performance.now(),lastVer=-1,slow=0,door=0;
