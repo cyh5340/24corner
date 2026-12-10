@@ -219,6 +219,17 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
 /* toasts drop in from the top like game notices */
 #toast{top:76px;bottom:auto;transform:translate(-50%,-14px);background:rgba(14,20,32,.9);backdrop-filter:blur(8px);border:1px solid #ffffff22;border-left:5px solid var(--sun);border-radius:12px;box-shadow:0 10px 30px #0006;text-align:left;padding:9px 16px 9px 14px}
 #toast.show{transform:translate(-50%,0)}#toast small{display:block;font:500 12px Fredoka,sans-serif;color:#aab4c3;margin-top:1px}
+#objective{position:absolute;left:12px;bottom:58px;z-index:2;width:min(330px,calc(100% - 24px));padding:10px 14px 11px;background:rgba(13,20,30,.86);color:#f5f8fa;border:1px solid #ffffff2c;border-left:4px solid var(--sun);border-radius:12px;box-shadow:0 8px 24px #0005;backdrop-filter:blur(8px);pointer-events:none}
+#objective small{display:block;color:var(--sun);font:800 10px/1.2 Fredoka,"Noto Sans TC",sans-serif;letter-spacing:.14em;text-transform:uppercase}
+#objective strong{display:block;margin-top:3px;font-size:14px;line-height:1.35}
+#objective span{display:block;color:#aebdca;font:500 11px/1.25 Fredoka,"Noto Sans TC",sans-serif;margin-top:2px}
+#objective.changed{animation:objective-in .32s ease-out}
+#hover-tip{position:absolute;z-index:3;left:0;top:0;max-width:210px;padding:5px 9px;border:1px solid #ffffff66;border-radius:8px;background:#101925e8;color:#fff;box-shadow:0 5px 16px #0006;font:700 11px/1.25 "Noto Sans TC",sans-serif;pointer-events:none;transform:translate(14px,16px);white-space:nowrap}
+#hover-tip.hide{display:none}
+@keyframes objective-in{from{transform:translateY(8px);opacity:.3}to{transform:translateY(0);opacity:1}}
+#stage:has(#shelfv:not(.hide)) #objective,body.shelf-focused #objective{display:none}
+@media(max-width:760px){#objective{bottom:52px;width:min(270px,calc(100% - 24px));padding:7px 10px}#objective strong{font-size:12px}#objective span{font-size:10px}body.ckout #objective{display:none}}
+@media(prefers-reduced-motion:reduce){#objective.changed{animation:none}}
 #moment{position:absolute;left:50%;top:27%;z-index:4;pointer-events:none;opacity:0;transform:translate(-50%,-30%) scale(.7) rotate(-7deg);transition:opacity .16s,transform .25s;width:max-content;max-width:80vw;padding:10px 24px;border:5px solid var(--sun);border-radius:14px;background:#121925e8;color:#fff;text-align:center;box-shadow:0 8px 0 #0008,0 0 35px #ffc93c66;font:900 clamp(24px,4vw,48px)/1.2 Huninn,"Noto Sans TC",sans-serif}
 #moment small{display:block;color:var(--sun);font:700 16px Fredoka,sans-serif}#moment.show{opacity:1;transform:translate(-50%,0) scale(1) rotate(-3deg)}
 /* panel: a dark POS terminal with screen-like sections */
@@ -308,6 +319,8 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
     </header>
     <div id="toast" role="status"></div>
     <div id="moment" aria-live="polite"></div>
+    <div id="objective" aria-live="polite"><small>下一步 · NEXT</small><strong>選擇一種玩法</strong><span>Choose a mode to begin</span></div>
+    <div id="hover-tip" class="hide" aria-hidden="true"></div>
     <div id="shelfv" class="hide"></div>
     <div id="view-controls"><span id="view-hint"><span class="mouse-help">左鍵長按放大 · 滾輪拖曳旋轉</span><span class="touch-help">長按放大 · 單指旋轉 · 雙指縮放</span></span><button id="reset-view" type="button" aria-label="重設視角 Reset view">↺ 視角</button></div>
     <div id="product-scrim" class="hide" aria-hidden="true"></div>
@@ -351,9 +364,35 @@ const v=(x,z)=>({x,z});
 const stage=$('#stage'),canvas=$('#c'),labels=$('#labels');
 
 /* ---------- renderer & camera ---------- */
-const R=new THREE.WebGLRenderer({canvas,antialias:true});
+/* cel-shaded look: banded toon shading + ink outlines from a depth-edge pass (renderCel) */
+const TOON_GRAD=(()=>{const t=new THREE.DataTexture(new Uint8Array([95,95,95,255,140,140,140,255,190,190,190,255,255,255,255,255]),4,1);t.minFilter=t.magFilter=THREE.NearestFilter;t.needsUpdate=true;return t})();
+// ponytail: swap every standard material for toon in one place instead of touching ~20 call sites
+THREE.MeshStandardMaterial=class extends THREE.MeshToonMaterial{constructor(o={}){const{roughness,metalness,...r}=o;super(Object.assign({gradientMap:TOON_GRAD},r))}};
+const R=new THREE.WebGLRenderer({canvas,antialias:false});
 R.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer:coarse)').matches?1.5:2));
-R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFShadowMap;
+// scene -> offscreen target with depth; full-screen pass darkens depth jumps (silhouettes) and depth creases (box edges, wall/floor)
+const CEL_SS=devicePixelRatio<1.5?2:1, // supersample low-dpi screens so outlines aren't jaggy
+  CEL_INK=1.5; // outline width in CSS px
+const celRT=new THREE.WebGLRenderTarget(1,1,{depthTexture:new THREE.DepthTexture(1,1,THREE.UnsignedIntType)});
+const celMat=new THREE.ShaderMaterial({uniforms:{tColor:{value:celRT.texture},tDepth:{value:celRT.depthTexture},texel:{value:new THREE.Vector2()},range:{value:1},px:{value:1},filmTime:{value:0},filmGrain:{value:matchMedia('(prefers-reduced-motion:reduce)').matches?0:.018}},depthTest:false,depthWrite:false,
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`uniform sampler2D tColor,tDepth;uniform vec2 texel;uniform float range,px,filmTime,filmGrain;varying vec2 vUv;
+float D(vec2 o){return texture2D(tDepth,vUv+o*texel).x*range;}
+void main(){vec3 c=texture2D(tColor,vUv).rgb;float m=D(vec2(0.)),l=D(vec2(-1.,0.)),r=D(vec2(1.,0.)),u=D(vec2(0.,1.)),b=D(vec2(0.,-1.));
+  float sil=max(max(l,r),max(u,b))-m;                  // neighbour much farther: object edge
+  float crease=(abs(l+r-2.*m)+abs(u+b-2.*m))/px;       // slope change: fold between faces
+  float e=max(smoothstep(.2,.35,sil),smoothstep(1.,2.,crease))*.85; // higher thresholds keep packed shelves from going solid black
+  c=mix(c,vec3(.09,.07,.11),e);
+  float vignette=1.-.11*smoothstep(.27,.76,length((vUv-.5)*vec2(1.18,1.)));
+  float grain=(fract(sin(dot(gl_FragCoord.xy+filmTime*vec2(17.,11.),vec2(12.9898,78.233)))*43758.5453)-.5)*filmGrain;
+  gl_FragColor=vec4(clamp(c*vignette+grain,0.,1.),1.);}`});
+const celScene=new THREE.Scene(),celCam=new THREE.Camera(),celQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),celMat);celQuad.frustumCulled=false;celScene.add(celQuad);
+const celV=new THREE.Vector2();
+function renderCel(){R.getDrawingBufferSize(celV);const w=celV.x*CEL_SS|0,h=celV.y*CEL_SS|0;if(celRT.width!==w||celRT.height!==h)celRT.setSize(w,h);
+  const k=CEL_INK*h/H,u=celMat.uniforms;u.texel.value.set(k/w,k/h);u.range.value=cam.far-cam.near;u.px.value=(cam.top-cam.bottom)/cam.zoom/h*k;
+  u.filmTime.value=performance.now()*.001;
+  R.setRenderTarget(celRT);R.render(scene,cam);R.setRenderTarget(null);R.render(celScene,celCam)}
 const scene=new THREE.Scene();const sky=new THREE.Color('#cfe8f3');scene.background=sky;
 const cam=new THREE.OrthographicCamera(-10,10,10,-10,.1,200);
 const T=new THREE.Vector3(.6,.4,1.0);cam.position.copy(T).add(new THREE.Vector3(18,16,18));cam.lookAt(T);
@@ -392,12 +431,25 @@ scene.add(sun);scene.add(sun.target);
 /* ---------- helpers ---------- */
 const mats={};
 const mat=(c,o)=>{const k=c+(o?JSON.stringify(o):'');return mats[k]||(mats[k]=new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.75},o||{})))};
-function B(w,h,d,c,x,y,z,p=scene,o){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c,o));m.position.set(x,y+h/2,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
-function C(r1,r2,h,c,x,y,z,p=scene){const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,14),mat(c));m.position.set(x,y+h/2,z);m.castShadow=true;p.add(m);return m}
+/* soft-edged box: a 3x3x3 BoxGeometry whose inner grid lines sit one radius from each edge, outer vertices pushed round.
+   Stays a BoxGeometry (same 6 material groups), so product faces keep their packaging. Cached per size. */
+const geos={};
+function rbox(w,h,d,r){const k=w+','+h+','+d+','+r;if(geos[k])return geos[k];const m=Math.min(w,h,d);r=r??(m>=.04?Math.min(.035,m*.2):0);
+  if(!r)return geos[k]=new THREE.BoxGeometry(w,h,d);r=Math.min(r,m*.45);
+  const g=new THREE.BoxGeometry(w,h,d,3,3,3),P=g.attributes.position.array,N=g.attributes.normal.array,H=[w/2,h/2,d/2],q=[0,0,0],n=[0,0,0];
+  for(let i=0;i<P.length;i+=3){let l=0;for(let a=0;a<3;a++){let c=P[i+a];if(Math.abs(Math.abs(c)-H[a]/3)<H[a]*1e-3)c=Math.sign(c)*(H[a]-r);
+      q[a]=clamp(c,-(H[a]-r),H[a]-r);n[a]=c-q[a];l+=n[a]*n[a]}
+    l=Math.sqrt(l);if(l>1e-9)for(let a=0;a<3;a++){N[i+a]=n[a]/l;P[i+a]=q[a]+n[a]/l*r}else for(let a=0;a<3;a++)P[i+a]=q[a]}
+  return geos[k]=g}
+function B(w,h,d,c,x,y,z,p=scene,o){const m=new THREE.Mesh(rbox(w,h,d),mat(c,o));m.position.set(x,y+h/2,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+function RB(w,h,d,r,c,x,y,z,p=scene){const m=B(w,h,d,c,x,y,z,p);m.geometry=rbox(w,h,d,r);return m} // B with a chosen corner radius
+function C(r1,r2,h,c,x,y,z,p=scene){const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,22),mat(c));m.position.set(x,y+h/2,z);m.castShadow=true;p.add(m);return m}
+// generic mesh helper for the shaped parts below
+function part(geo,c,x,y,z,p,o){const m=new THREE.Mesh(geo,typeof c==='string'?mat(c,o):c);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
 const texs=[];
 function tex(w,h,draw){const cv=document.createElement('canvas');cv.width=w;cv.height=h;const t=new THREE.CanvasTexture(cv);t.anisotropy=4;t.redraw=()=>{draw(cv.getContext('2d'),w,h);t.needsUpdate=true};t.redraw();texs.push(t);return t}
 function plane(t,w,h,x,y,z,ry=0,p=scene){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:t,roughness:.6}));m.position.set(x,y,z);m.rotation.y=ry;p.add(m);return m}
-const glass=new THREE.MeshStandardMaterial({color:'#cfeefa',transparent:true,opacity:.28,roughness:.1});
+const glass=new THREE.MeshStandardMaterial({color:'#cfeefa',transparent:true,opacity:.28,roughness:.1,depthWrite:false}); // no depth: things behind glass keep their outlines
 
 /* ---------- block, street, store shell ---------- */
 /* the store sits a step up from the arcade (騎樓), like most Taipei shops */
@@ -466,7 +518,23 @@ for(let r=0;r<4;r++)for(let k=0;k<10;k++)B(.06,.16,.18,['#e8412c','#f3f3f3','#2b
 /* 騎樓 pillars along the sidewalk */
 [-7.6,-2.3,2.7,7.8].forEach(x=>B(.5,3.1,.5,'#d9cfc0',x,0,8.3));
 /* scooters, tree stump, lamp, garbage truck */
-function scooter(x,z,c,r){const g=new THREE.Group();B(.34,.3,1.05,c,0,.2,0,g);B(.3,.12,.5,'#222',0,.5,-.18,g);B(.3,.55,.14,c,0,.3,.42,g);B(.62,.05,.05,'#333',0,.92,.44,g);for(const zz of[-.4,.42]){const w=C(.17,.17,.1,'#1a1a1a',0,0,zz,g);w.rotation.z=Math.PI/2;w.position.y=.17}g.position.set(x,0,z);g.rotation.y=r;scene.add(g);return g}
+const SCG={tire:new THREE.TorusGeometry(.13,.05,10,24),hub:new THREE.CylinderGeometry(.085,.085,.07,18),bar:new THREE.CapsuleGeometry(.022,.5,4,8),grip:new THREE.CapsuleGeometry(.03,.07,4,8),
+  stem:new THREE.CylinderGeometry(.028,.028,.42,10),lamp:new THREE.CylinderGeometry(.06,.07,.06,16),mirror:new THREE.SphereGeometry(.05,12,8),cowl:new THREE.CapsuleGeometry(.16,.34,6,16)};
+function scooter(x,z,c,r){const g=new THREE.Group();
+  for(const zz of[-.42,.44]){const w=part(SCG.tire,'#1a1a1a',0,.18,zz,g);w.rotation.y=Math.PI/2;part(SCG.hub,'#b8bec4',0,.18,zz,g).rotation.z=Math.PI/2}
+  RB(.12,.06,.36,.025,c,0,.34,.47,g).rotation.x=.25;                              // front mudguard
+  RB(.3,.07,.48,.03,'#3a3d42',0,.24,.02,g);                                        // floorboard
+  const cw=part(SCG.cowl,c,0,.44,-.27,g);cw.rotation.x=Math.PI/2;cw.scale.set(1.05,1,1); // rounded rear body
+  RB(.28,.09,.52,.045,'#222',0,.6,-.2,g);                                          // saddle
+  RB(.36,.62,.1,.05,c,0,.22,.33,g).rotation.x=-.18;                                // leg shield
+  part(SCG.stem,'#4a4f57',0,.95,.4,g).rotation.x=-.18;
+  RB(.28,.12,.14,.04,c,0,1.06,.44,g);                                              // headset cover
+  const b=part(SCG.bar,'#3a3d42',0,1.12,.42,g);b.rotation.z=Math.PI/2;
+  for(const s of[-1,1]){part(SCG.grip,'#1a1a1a',s*.3,1.12,.42,g).rotation.z=Math.PI/2;C(.008,.008,.16,'#3a3d42',s*.2,1.12,.38,g);part(SCG.mirror,'#2a2d32',s*.21,1.3,.38,g).scale.set(1,.7,.35)}
+  const l=part(SCG.lamp,'#fff6d6',0,1.03,.53,g,{emissive:'#fff2c0',emissiveIntensity:.25});l.rotation.x=Math.PI/2;
+  RB(.12,.05,.03,.012,'#e8412c',0,.5,-.59,g,{emissive:'#e8412c',emissiveIntensity:.3});  // tail light
+  RB(.16,.1,.012,.004,'#f6f6f2',0,.34,-.585,g);                                    // plate
+  g.position.set(x,0,z);g.rotation.y=r;scene.add(g);return g}
 [[-6.6,'#e8412c'],[-5.6,'#f3f3f3'],[-4.6,'#2b6cb0'],[-3.6,'#7ac143'],[0,'#f2a93b'],[1,'#ff7aa8']].forEach(([x,c])=>{const z=x===-4.6?7.05:7.7;scooter(x,z,c,x===-4.6?Math.PI+.5:Math.PI+rand(-.12,.12))}); // one parked crooked over the guide strip
 C(.06,.07,3.6,'#4a4f57',-8.7,0,8.2);B(.6,.12,.26,'#4a4f57',-8.45,3.6,8.2);const bulb=B(.3,.04,.18,'#fff6d6',-8.35,3.56,8.2,scene,{emissive:'#ffe9a8',emissiveIntensity:0});
 const truck=new THREE.Group();B(3.2,1.7,1.7,'#f2c200',0,.45,0,truck);B(1.3,1.35,1.7,'#f2c200',2.3,.45,0,truck);B(.05,.6,1.5,'#9fd8ff',2.96,1.05,0,truck);B(3.22,.2,1.72,'#2b6cb0',0,1.1,0,truck);
@@ -778,13 +846,33 @@ function updTrucks(dt){const d=DELIVS.find(d=>!d.done&&gmin>=d.at);if(d){d.done=
 
 /* ---------- people ---------- */
 const SKIN=['#f1c9a5','#e0ac83','#c68b5e','#f5d6b8'],SHIRT=['#e8412c','#2b6cb0','#7ac143','#f2a93b','#8e5bd8','#ff7aa8','#20a39e','#4a4f57','#f5f5f5','#ffd23f'],HAIR=['#1d1d1d','#2b1f17','#5b3d22','#1d1d1d','#9a9a9a'],PANTS=['#2d3540','#3d5a80','#5a4636','#222','#7a8794'];
-function person(shirt,skin,hair,pants,cap){const g=new THREE.Group(),legs=[],arms=[];
-  for(const s of[-1,1]){const l=new THREE.Group();l.position.set(s*.11,.62,0);B(.16,.62,.18,pants,0,-.62,0,l);g.add(l);legs.push(l)}
-  B(.5,.62,.32,shirt,0,.6,0,g);
-  for(const s of[-1,1]){const a=new THREE.Group();a.position.set(s*.32,1.18,0);B(.12,.52,.15,shirt,0,-.52,0,a);B(.11,.1,.13,skin,0,-.62,0,a);g.add(a);arms.push(a)}
-  const head=new THREE.Mesh(new THREE.SphereGeometry(.21,16,12),mat(skin));head.position.y=1.44;head.castShadow=true;g.add(head);
-  const hr=new THREE.Mesh(new THREE.SphereGeometry(.225,16,10,0,Math.PI*2,0,Math.PI*.55),mat(hair));hr.position.set(0,1.47,-.02);g.add(hr);
-  if(cap){B(.47,.12,.47,SUN,0,1.58,0,g);B(.3,.04,.22,SUN,0,1.58,.32,g)}
+/* people: shaped torso, rounded limbs, hands, shoes, a face and one of a few haircuts. Local +z is the way they face.
+   Pivots match the old box people (hips y .62, shoulders y 1.18, head y 1.44) so walking, sitting, riding and carrying still line up. */
+const PG={leg:new THREE.CapsuleGeometry(.07,.42,4,10),thigh:new THREE.CapsuleGeometry(.085,.16,4,10),sleeve:new THREE.CapsuleGeometry(.065,.16,4,10),fore:new THREE.CapsuleGeometry(.05,.2,4,10),
+  hand:new THREE.SphereGeometry(.055,12,8),head:new THREE.SphereGeometry(.2,24,16),ear:new THREE.SphereGeometry(.04,10,8),eye:new THREE.SphereGeometry(.024,8,6),nose:new THREE.SphereGeometry(.026,8,6),
+  neck:new THREE.CylinderGeometry(.065,.075,.12,14),
+  torso:new THREE.LatheGeometry([[0,0],[.17,0],[.19,.08],[.185,.26],[.205,.42],[.215,.5],[.19,.56],[.12,.6],[0,.61]].map(([x,y])=>new THREE.Vector2(x,y)),24),
+  hipsG:new THREE.CapsuleGeometry(.12,.14,4,12),
+  hairTop:new THREE.SphereGeometry(.215,24,12,0,Math.PI*2,0,Math.PI*.5),hairBack:new THREE.SphereGeometry(.215,24,12,Math.PI,Math.PI,Math.PI*.4,Math.PI*.35),
+  bun:new THREE.SphereGeometry(.085,14,10),pony:new THREE.CapsuleGeometry(.05,.18,4,8),long:new THREE.CapsuleGeometry(.17,.2,4,14),
+  capTop:new THREE.SphereGeometry(.222,24,12,0,Math.PI*2,0,Math.PI*.42)};
+const SHOES=['#2a2a2a','#f3f3f3','#6b4a2b','#3a4a6b'],DARK='#1b1b1f';
+function person(shirt,skin,hair,pants,cap){const g=new THREE.Group(),legs=[],arms=[],shoe=pick(SHOES),style=cap?0:Math.floor(Math.random()*4);
+  for(const s of[-1,1]){const l=new THREE.Group();l.position.set(s*.105,.62,0);
+    part(PG.thigh,pants,0,-.14,0,l);part(PG.leg,pants,0,-.33,0,l);RB(.13,.08,.24,.035,shoe,0,-.62,.035,l);g.add(l);legs.push(l)}
+  const hip=part(PG.hipsG,pants,0,.6,0,g);hip.rotation.z=Math.PI/2;hip.scale.set(1,1,.85);
+  const t=part(PG.torso,shirt,0,.63,0,g);t.scale.z=.66;                               // oval chest, narrower front-to-back
+  part(PG.neck,skin,0,1.27,0,g);
+  for(const s of[-1,1]){const a=new THREE.Group();a.position.set(s*.27,1.16,0);
+    part(PG.sleeve,shirt,0,-.1,0,a);part(PG.fore,skin,0,-.36,.01,a);part(PG.hand,skin,0,-.54,.015,a);g.add(a);arms.push(a)}
+  const head=part(PG.head,skin,0,1.45,0,g);head.scale.set(1,1.06,1);
+  for(const s of[-1,1]){part(PG.ear,skin,s*.195,1.44,-.01,g).scale.set(.6,1,.8);part(PG.eye,DARK,s*.072,1.465,.178,g).scale.set(1,1.25,.6);B(.06,.014,.02,hair,s*.075,1.52,.18,g)}
+  part(PG.nose,skin,0,1.42,.198,g).scale.set(1,.9,.8);B(.07,.012,.012,'#9c4a3a',0,1.365,.19,g);
+  if(cap){part(PG.capTop,SUN,0,1.47,-.005,g);RB(.3,.025,.18,.012,SUN,0,1.54,.21,g).rotation.x=.12;B(.08,.06,.012,TEAL,0,1.6,.2,g)} // store cap with a little badge
+  else{part(PG.hairTop,hair,0,1.475,-.012,g).scale.set(1,style===2?1.12:1,1.04);part(PG.hairBack,hair,0,1.475,-.012,g).scale.set(1.01,1.05,1.05);
+    if(style===1)part(PG.bun,hair,0,1.66,-.12,g);
+    if(style===2)part(PG.pony,hair,0,1.33,-.22,g).rotation.x=.25;
+    if(style===3)part(PG.long,hair,0,1.32,-.08,g).scale.set(1.05,1,.6)}
   const holdM=B(.24,.24,.24,'#fff',0,.74,.3,g);holdM.visible=false;g.scale.setScalar(.95);
   return{g,legs,arms,holdM}}
 // A flat microwave tray sits between two die-cut sheets lifted together at the handles.
@@ -1207,6 +1295,20 @@ $('#seats').addEventListener('click',e=>{const b=e.target.closest('button');if(!
   clerk.say('不好意思，用餐限時30分鐘喔',2.2);if(gmin-(c.sat??gmin)>=30)c.say('好啦好啦…',1.8);else{c.say('我才剛坐下欸！',2);rep=clamp(rep-.25,0,5)}c.standUp()});
 const ray=new THREE.Raycaster(),mp=new THREE.Vector2(),productOwners=new Map(CATS.flatMap(c=>c.meshes.map(m=>[m,c]))),productMeshes=[...productOwners.keys()],endcapMeshes=productMeshes.filter(m=>m.userData.endcap);let hitP=null;
 function hitAt(e){const r=canvas.getBoundingClientRect();mp.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mp,cam);const [h]=ray.intersectObjects(hits);hitP=h&&h.point;return h&&h.object.userData.cat}
+const hoverTip=$('#hover-tip');
+function updateHover(e){
+  if(e.pointerType!=='mouse'||!running||orbitDrag||groundClick||magHold){hoverTip.classList.add('hide');return}
+  const cat=hitAt(e),person=whoAt();let label='';
+  if(person&&mode==='cust')label='搭話 · Talk';
+  else if(person&&alertOf(person))label='幫忙 · Help';
+  else if(cat&&mode==='cust')label=(cat.meshes?'看看 ':'使用 ')+cat.n+' · '+(cat.meshes?'Browse':'Use');
+  else if(cat?.meshes&&crew())label='補貨 '+cat.n+' · Restock';
+  if(!label){hoverTip.classList.add('hide');canvas.style.cursor='default';return}
+  const r=stage.getBoundingClientRect();hoverTip.textContent=label;
+  hoverTip.style.left=Math.max(0,Math.min(e.clientX-r.left,r.width-215))+'px';
+  hoverTip.style.top=Math.max(0,Math.min(e.clientY-r.top,r.height-45))+'px';
+  hoverTip.classList.remove('hide');canvas.style.cursor='pointer';
+}
 // Resolve the visible surface once per tap. Ignore glass and the invisible fixture hit boxes.
 function surfaceAtPointer(){
   const surfaces=[];
@@ -1369,6 +1471,7 @@ canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){
 canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&touchPoints.has(e.pointerId)){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch&&touchPoints.size>=2){const [a,b]=[...touchPoints.values()];zoomTo(pinch.zoom*pinchDistance()/pinch.distance,true,(a.x+b.x)/2,(a.y+b.y)/2);return}}
   if(moveMagnifier(e))return;
   if(groundClick&&groundClick.id===e.pointerId&&Math.hypot(e.clientX-groundClick.x,e.clientY-groundClick.y)>12)groundClick=null;
+  updateHover(e);
   if(!orbitDrag||orbitDrag.id!==e.pointerId||document.pointerLockElement===canvas)return;
   const dx=e.clientX-orbitDrag.x,dy=e.clientY-orbitDrag.y;
   if(!orbitDrag.middle&&!orbitDrag.moved&&Math.hypot(dx,dy)<=7)return;
@@ -1378,6 +1481,7 @@ canvas.addEventListener('pointerup',e=>{const magnified=magHold?.id===e.pointerI
   if(e.button===0&&groundClick&&groundClick.id===e.pointerId){const click=groundClick;groundClick=null;if(inside&&Math.hypot(e.clientX-click.x,e.clientY-click.y)<=12)interactCanvas(e);return}
   if(!orbitDrag||orbitDrag.id!==e.pointerId)return;const moved=orbitDrag.moved,touch=orbitDrag.touch;endOrbit(true);if(touch&&!moved&&inside)interactCanvas(e)});
 canvas.addEventListener('pointercancel',e=>{if(magHold?.id===e.pointerId)stopMagnifier();touchPoints.delete(e.pointerId);if(pinch&&touchPoints.size<2)pinch=null;if(groundClick&&groundClick.id===e.pointerId)groundClick=null;if(orbitDrag&&orbitDrag.id===e.pointerId)endOrbit()});
+canvas.addEventListener('pointerleave',()=>{hoverTip.classList.add('hide');if(!orbitDrag)canvas.style.cursor='default'});
 /* talking to strangers: awkward. Too much of it reads as harassment. */
 function whoAt(){const ws=[clerk,...(mate.g.visible?[mate]:[]),...customers.filter(c=>c.g.visible)],hs=ray.intersectObjects(ws.map(w=>w.g),true);if(!hs.length)return null;let o=hs[0].object;while(o.parent&&!ws.some(w=>w.g===o))o=o.parent;return ws.find(w=>w.g===o)}
 const HI=[['你好～','Hi~'],['今天好熱喔','Hot today, huh'],['吃飽沒？','Eaten yet?'],['你也常來這間喔？','You come here often too?'],['那個好吃嗎？','Is that any good?']],
@@ -1451,6 +1555,34 @@ let toastT;function toast(t){const el=$('#toast'),k=t.indexOf(' · ');el.textCon
 let momentT;function showMoment(label){const el=$('#moment'),words=label.split(' ');el.innerHTML='';el.append(document.createTextNode(words[0]));const sm=document.createElement('small');sm.textContent=words.slice(1).join(' ');el.appendChild(sm);el.classList.add('show');clearTimeout(momentT);momentT=setTimeout(()=>el.classList.remove('show'),1700)}
 function updHud(){const h=Math.floor(gmin/60)%24,m=Math.floor(gmin%60),r=Math.round(rep);$('#clock').textContent=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
   $('#money').previousElementSibling.textContent=mode==='cust'?'花費 Spent':'淨利 Profit';$('#money').textContent='NT$'+(mode==='cust'?spentP:earned-spent).toLocaleString();$('#rep').textContent='★'.repeat(r)+'☆'.repeat(5-r);$('#served').textContent=stats.served;if(player)$('#wallet').textContent='NT$'+player.wallet.toLocaleString()}
+let objectiveKey='';
+function updateObjective(){
+  const el=$('#objective');if(!el)return;
+  let title='選擇一種玩法',hint='Choose a mode to begin';
+  if(running&&mode==='cust'){
+    if(pco){title='完成櫃台結帳';hint='Follow the checkout prompts on the right'}
+    else if(player?.basket?.length){title=`購物籃有 ${player.basket.length} 件商品`;hint='Explore more, or go to the counter to pay'}
+    else{title='逛逛超商，點貨架看看';hint='Click a shelf or walk with WASD'}
+  }else if(running){
+    if(sess){
+      if(sess.phase==='pickup'){title='找到客人的包裹';hint='Match the last three digits at the counter'}
+      else if(sess.phase==='scan'){
+        const left=sess.lines.filter(l=>!l.sc).length;
+        if(sess.needId&&!sess.idDone){title='先確認客人的年齡';hint='Ask for ID before selling restricted items'}
+        else if(left){title=`掃描商品 · 還有 ${left} 件`;hint='Scan each item at the counter'}
+        else if(sess.lines.some(l=>l.ht>0)){title='等微波完成';hint='The microwave is running'}
+        else{title='完成客人的要求';hint='Check heating, bag, receipt and payment'}
+      }else if(sess.phase==='card'){title='完成感應付款';hint='Tap the payment button at the counter'}
+      else if(sess.phase==='change'){title='找正確的零錢';hint='Count the change before finishing'}
+      else if(sess.phase==='oops'){title='處理發票要求';hint='Choose how to respond at the counter'}
+    }else if(queue.length){title=`櫃台有 ${queue.length} 位客人`;hint='Get ready to serve the next customer'}
+    else if(mode==='challenge'){title='守住半夜尖峰';hint='Serve as many customers as you can in 90 seconds'}
+    else{title='留意客人和貨架';hint='Restock, help visitors and watch the counter'}
+  }
+  const key=title+'|'+hint;if(key===objectiveKey)return;objectiveKey=key;
+  el.querySelector('strong').textContent=title;el.querySelector('span').textContent=hint;
+  el.classList.remove('changed');void el.offsetWidth;el.classList.add('changed');
+}
 const SKY=[[5.5,'#121a33'],[6.4,'#e9a27c'],[7.2,'#cfe8f3'],[11,'#a9d8f0'],[16,'#bcd7e6'],[17.5,'#f3b27a'],[18.7,'#6c5a8e'],[19.6,'#28365e'],[23,'#121a33'],[29.6,'#121a33']].map(([h,c])=>[h,new THREE.Color(c)]);
 const rainC=new THREE.Color('#7f8c98'),tmpC=new THREE.Color();
 const LAMPS=[[-3,-1.2],[1.5,-1.2],[5,-1.2],[-1,3],[3.5,3]].map(([x,z])=>{const l=new THREE.PointLight('#f4f8ff',0,9,1.6);l.position.set(x,2.7,z);scene.add(l);return l});
@@ -1458,7 +1590,7 @@ const glowM=new THREE.MeshBasicMaterial({map:tex(64,64,(g,w,h)=>{const gr=g.crea
 const glow=new THREE.Mesh(new THREE.PlaneGeometry(14.5,3.2),glowM);glow.rotation.x=-Math.PI/2;glow.position.set(.25,.012-STEP,6.65);scene.add(glow); // light spilling onto the 騎樓
 let night=0;
 function updSky(){const h=HR();let i=0;while(i<SKY.length-2&&h>SKY[i+1][0])i++;const[a,ca]=SKY[i],[b,cb]=SKY[i+1];sky.copy(ca).lerp(cb,clamp((h-a)/(b-a),0,1));
-  if(raining)sky.lerp(rainC,.55);stage.style.background='#'+sky.getHexString();night=h>=12?clamp((h-18)/1.5,0,1):clamp(6.8-h,0,1);sun.intensity=.75-night*.6;bulb.material.emissiveIntensity=night*1.2;LAMPS.forEach(l=>l.intensity=night*.85);glowM.opacity=night*.32;amb()}
+  if(raining)sky.lerp(rainC,.55);stage.style.background='#'+sky.getHexString();night=h>=12?clamp((h-18)/1.5,0,1):clamp(6.8-h,0,1);sun.intensity=1.05-night*.85;bulb.material.emissiveIntensity=night*1.2;LAMPS.forEach(l=>l.intensity=night*.85);glowM.opacity=night*.32;amb()}
 function events(dt){const r=gmin>=rainAt&&gmin<rainAt+110;if(r!==raining){raining=r;rain.visible=r;UMBS.forEach((u,i)=>u.visible=i<2||r);toast(r?'午後雷陣雨！雨傘會賣很快 · Afternoon shower: umbrellas sell fast':'雨停了 · The rain stopped')}
   if(raining&&Math.random()<dt*.12){flash=1;SFX.thunder()}
   if(!gangDone&&HR()>=22.5){gangDone=true;gang=3+(Math.random()<.5);toast('一群喝醉的人走進來了… · A rowdy group walks in')}
@@ -2012,7 +2144,7 @@ function stepDogOut(dt){const D=dogOut,w=D.w;
   w.step(dt);if(D.st.visible)w.arms[0].rotation.x=w.arms[1].rotation.x=-1.2;else w.arms[1].rotation.x=-.4;
   const a=Math.sin(w.ph*1.6)*.5;D.lp.legs.forEach((l,i)=>l.rotation.x=i%3?a:-a);if(!w.path.length)w.g.visible=false}
 function ambient(dt){
-  if(flash>0)flash=Math.max(0,flash-dt*3);hemi.intensity=.9-night*.55+flash*1.6;
+  if(flash>0)flash=Math.max(0,flash-dt*3);hemi.intensity=.42-night*.25+flash*1.6;
   if((bigT-=dt)<=0){bigT=rand(6,16);const b=BIGS.find(b=>!b.g.visible);if(b){b.dir=Math.random()<.5?1:-1;b.g.position.set(-b.dir*17,-STEP,b.dir>0?11.35:10);b.g.rotation.y=b.dir>0?0:Math.PI;b.g.visible=true;b.v=rand(9,13);setTimeout(SFX.whoosh,900)}}
   BIGS.forEach(b=>{if(!b.g.visible)return;b.g.position.x+=b.dir*b.v*dt;if(Math.abs(b.g.position.x)>17.5)b.g.visible=false});
   stepDogOut(dt);
@@ -2100,8 +2232,8 @@ function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
   if(rain.visible){drops.forEach((d,i)=>{d.y-=dt*13;if(d.y<0)d.y+=7;rp.set([d.x,d.y,d.z,d.x-.04,d.y+.4,d.z],i*6)});rain.geometry.attributes.position.needsUpdate=true}
   ambient(dt);
   if(ver!==lastVer){lastVer=ver;renderCounter();renderBasket()}
-  if((slow-=dt)<=0){slow=.2;if(running)eggTick(.2);updSky();updHud();updStock();updSeats();updDeliv();renderBasket()}
-  tickView(dt);bubbles();R.render(scene,cam);drawMagnifier();requestAnimationFrame(loop)}
+  if((slow-=dt)<=0){slow=.2;if(running)eggTick(.2);updSky();updHud();updateObjective();updStock();updSeats();updDeliv();renderBasket()}
+  tickView(dt);bubbles();renderCel();drawMagnifier();requestAnimationFrame(loop)}
 document.fonts&&document.fonts.load('900 40px "Noto Sans TC"','轉角零食飲料').then(()=>document.fonts.load('700 40px Fredoka','CORNER')).then(()=>texs.forEach(t=>t.redraw())).catch(()=>{});
 requestAnimationFrame(loop);
 }
