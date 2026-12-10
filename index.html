@@ -228,12 +228,13 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
 #hover-tip.hide{display:none}
 @keyframes objective-in{from{transform:translateY(8px);opacity:.3}to{transform:translateY(0);opacity:1}}
 #stage:has(#shelfv:not(.hide)) #objective,body.shelf-focused #objective{display:none}
+body:has(#overlay:not(.hide)) #objective,body:has(#overlay:not(.hide)) #view-controls{visibility:hidden}
 @media(max-width:760px){#objective{bottom:52px;width:min(270px,calc(100% - 24px));padding:7px 10px}#objective strong{font-size:12px}#objective span{font-size:10px}body.ckout #objective{display:none}}
 @media(prefers-reduced-motion:reduce){#objective.changed{animation:none}}
 #moment{position:absolute;left:50%;top:27%;z-index:4;pointer-events:none;opacity:0;transform:translate(-50%,-30%) scale(.7) rotate(-7deg);transition:opacity .16s,transform .25s;width:max-content;max-width:80vw;padding:10px 24px;border:5px solid var(--sun);border-radius:14px;background:#121925e8;color:#fff;text-align:center;box-shadow:0 8px 0 #0008,0 0 35px #ffc93c66;font:900 clamp(24px,4vw,48px)/1.2 Huninn,"Noto Sans TC",sans-serif}
 #moment small{display:block;color:var(--sun);font:700 16px Fredoka,sans-serif}#moment.show{opacity:1;transform:translate(-50%,0) scale(1) rotate(-3deg)}
 /* panel: a dark POS terminal with screen-like sections */
-#panel{color-scheme:dark;--card:#121925;--ink:#eef1f5;--soft:#263041;--line:#2c3746;--mute:#97a3b5;background:linear-gradient(#1a2230,#0f151f);border-left:4px solid var(--teal);gap:14px;padding:14px}
+#panel{color-scheme:dark;--card:#121925;--ink:#eef1f5;--soft:#263041;--line:#2c3746;--mute:#97a3b5;color:var(--ink);background:linear-gradient(#1a2230,#0f151f);border-left:4px solid var(--teal);gap:14px;padding:14px}
 #panel>section{background:#0b1119;border:1px solid #263040;border-radius:16px;padding:12px 12px 10px;box-shadow:inset 0 2px 10px #0008}
 #panel h2{font-size:16px;letter-spacing:.04em;display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid #263040}
 #panel h2::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal)}
@@ -282,15 +283,75 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
 .challenge-actions button{flex:1;min-width:145px}
 .share-preview{display:block;width:min(190px,55vw);height:auto;border-radius:10px;border:2px solid #ffffff44;margin:10px auto}
 #challenge-left{display:none}body.challenge-mode #challenge-left{display:flex}body.challenge-mode #clock-stat{display:none}
-@media(max-width:760px){#overlay{place-items:start center;background:rgba(8,12,22,.88)}#hud .stat{padding:2px 8px}#hud #clock{font-size:16px}}
+@media(max-width:760px){#overlay{place-items:start center;background:rgba(8,12,22,.96)}#hud .stat{padding:2px 8px}#hud #clock{font-size:16px}}
+/* At laptop widths the sidebar makes the store too small to read. Give the diorama
+   the full canvas width and keep the active counter visible below it. */
+@media(min-width:761px) and (max-width:1100px){
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(250px,38dvh)}
+  #panel{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-auto-rows:max-content;align-content:start;overflow:auto;border-left:0;border-top:4px solid var(--teal);padding:10px;gap:10px}
+  #panel>.cust{grid-column:1/-1}
+  #panel>.store:nth-child(2){grid-column:1}
+  #overlay{place-items:start center;padding:24px 18px;background:rgba(8,12,22,.91)}
+  #overlay .card{max-width:640px}
+  #overlay .card h1{font-size:64px}
+  #modes .row:nth-of-type(2){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #modes .row:nth-of-type(3){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #modes .row:not(:first-of-type) .menu-b{min-height:66px;font-size:16px}
+  #modes .row:not(:first-of-type) .menu-b em{font-size:11px}
+}
 @media(max-width:760px){.cust h2{cursor:pointer;user-select:none}.cust h2::after{content:'▾';margin-left:auto;font-size:14px}body.bmin .cust h2::after{content:'▴'}body.bmin #basket{display:none}body.bmin.custmode #panel{gap:0}
   body.ckout #panel{position:fixed;inset:0;max-height:none;z-index:4;border:0}body.ckout #panel>:not(.cust){display:none}body.ckout #basket{display:block}body.ckout .cust h2::after{content:none}body.ckout #toast{position:fixed;z-index:6}}
+/* The timed challenge has no delivery jobs or seating tasks. Keep the register in
+   view and make the timer fit in a single row on a phone. */
+body.challenge-mode #panel>.store:nth-child(3),body.challenge-mode #panel>.store:nth-child(4){display:none}
+@media(min-width:761px) and (max-width:1100px){body.challenge-mode #panel>.store:nth-child(5){grid-column:2;grid-row:1}}
+/* A short landscape viewport needs a side panel so the store remains playable. */
+@media(min-width:761px) and (max-width:1100px) and (max-height:500px){
+  #app{grid-template-columns:minmax(0,1fr) minmax(270px,34vw);grid-template-rows:minmax(0,1fr)}
+  #panel{display:flex;flex-direction:column;overflow:auto;border-top:0;border-left:4px solid var(--teal)}
+  #panel>.cust,#panel>.store:nth-child(2),body.challenge-mode #panel>.store:nth-child(5){grid-column:auto;grid-row:auto}
+}
+@media(max-width:480px){
+  body.challenge-mode #hud{left:8px;right:8px;display:flex;flex-wrap:nowrap;padding:3px;gap:0}
+  body.challenge-mode #hud .brand{padding:3px 6px;margin-right:0;min-width:55px}
+  body.challenge-mode #hud .brand b{font-size:14px}
+  body.challenge-mode #hud .stat{min-height:36px;padding:1px 5px}
+  body.challenge-mode #hud .stat small{font-size:8px;line-height:1.1}
+  body.challenge-mode #hud .stat span{font-size:13px}
+  body.challenge-mode #hud .stat:has(#rep){display:none}
+  body.challenge-mode #hud #challenge-left{flex:1}
+  body.challenge-mode #hud button.stat{min-width:32px;width:32px;padding:1px 4px;margin-left:2px}
+  body.challenge-mode #hud button svg{width:17px;height:17px}
+  body.challenge-mode #counter button{min-height:44px}
+  .touch-help{display:inline}.mouse-help{display:none}
+  body.custmode #hud{left:8px;right:8px;display:flex;flex-wrap:nowrap;padding:3px;gap:0}
+  body.custmode #hud .brand{padding:3px 6px;margin-right:0;min-width:55px}
+  body.custmode #hud .brand b{font-size:14px}
+  body.custmode #hud .stat{min-height:36px;padding:1px 5px}
+  body.custmode #hud .stat small{font-size:8px;line-height:1.1}
+  body.custmode #hud .stat span{font-size:13px}
+  body.custmode #hud button.stat{min-width:32px;width:32px;padding:1px 4px;margin-left:2px}
+  body.custmode #hud button svg{width:17px;height:17px}
+  #zoom-hint{top:120px;width:216px;max-width:calc(100% - 24px);padding:7px 10px;border-width:1px;font-size:11px;line-height:1.2}
+  #zoom-hint .zoom-mouse{display:none}#zoom-hint .zoom-touch{display:block;font-size:18px}
+  #zoom-hint small{display:none}
+}
+@media(max-width:350px){body.challenge-mode #hud .stat:has(#money){display:none}}
+@media(max-width:350px){body.custmode #hud #clock-stat{display:none}}
+@media(max-width:760px){
+  body.challenge-mode #counter .row:has([data-a="pay"]:not(:disabled)),body.challenge-mode #counter .row:has([data-a="give"]){position:sticky;bottom:0;z-index:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px -4px 0;padding:10px 4px;background:#0b1119;border-top:1px solid #2d665e;box-shadow:0 -8px 20px #0009}
+  body.challenge-mode #counter .row:has([data-a="pay"]:not(:disabled)){grid-template-columns:1fr}
+  body.challenge-mode #counter .row:has([data-a="pay"]:not(:disabled)) button,body.challenge-mode #counter .row:has([data-a="give"]) button{width:100%;min-width:0}
+  body.challenge-mode #counter:has([data-a="pay"]:not(:disabled)) .row:has([data-a="inv"]){position:sticky;bottom:65px;z-index:3;display:flex;flex-wrap:nowrap;align-items:center;gap:5px;margin:0 -4px;padding:7px 4px;background:#0b1119;font-size:11px;border-top:1px solid #2d665e}
+  body.challenge-mode #counter:has([data-a="pay"]:not(:disabled)) .row:has([data-a="inv"]) button{min-width:0;flex:1;padding:4px 5px;font-size:11px}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .touch-help{display:none}@media(pointer:coarse){.mouse-help{display:none}.touch-help{display:inline}#shelf-focus button{min-height:44px}}
 #toast{z-index:6}#stage:has(#shelfv:not(.hide)) #view-controls{display:none}
 </style>
+<link rel="stylesheet" href="./art.css">
 </head>
-<body>
+<body class="title-screen">
 <div id="app">
   <main id="stage">
     <canvas id="c" aria-label="Isometric convenience store"></canvas>
@@ -325,7 +386,7 @@ button.on{background:linear-gradient(#ffd660,var(--sun));box-shadow:inset 0 -4px
     <div id="view-controls"><span id="view-hint"><span class="mouse-help">左鍵長按放大 · 滾輪拖曳旋轉</span><span class="touch-help">長按放大 · 單指旋轉 · 雙指縮放</span></span><button id="reset-view" type="button" aria-label="重設視角 Reset view">↺ 視角</button></div>
     <div id="product-scrim" class="hide" aria-hidden="true"></div>
     <div id="shelf-focus" class="hide" aria-live="polite"></div>
-    <div id="zoom-hint" role="status"><span class="zoom-mouse" aria-hidden="true">↕</span><span class="zoom-touch" aria-hidden="true">◉ ◉</span>滾輪放大 · Scroll to zoom<small>手機雙指開合縮放 · Pinch to zoom</small></div>
+    <div id="zoom-hint" role="status"><span class="zoom-mouse" aria-hidden="true">↕</span><span class="zoom-touch" aria-hidden="true">◉ ◉</span><span class="mouse-help">滾輪放大 · Scroll to zoom</span><span class="touch-help">雙指縮放 · Pinch to zoom</span><small>手機雙指開合縮放 · Pinch to zoom</small></div>
   </main>
   <aside id="panel">
     <section class="cust"><h2 onclick="document.body.classList.toggle('bmin')">購物籃<small>Basket</small></h2><div id="basket"></div></section>
@@ -371,28 +432,98 @@ THREE.MeshStandardMaterial=class extends THREE.MeshToonMaterial{constructor(o={}
 const R=new THREE.WebGLRenderer({canvas,antialias:false});
 R.setPixelRatio(Math.min(devicePixelRatio,matchMedia('(pointer:coarse)').matches?1.5:2));
 R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFShadowMap;
-// scene -> offscreen target with depth; full-screen pass darkens depth jumps (silhouettes) and depth creases (box edges, wall/floor)
-const CEL_SS=devicePixelRatio<1.5?2:1, // supersample low-dpi screens so outlines aren't jaggy
-  CEL_INK=1.5; // outline width in CSS px
+// Each look uses the same depth buffer and camera as picking and product focus.
+const looks=['little','midnight','after'];
+let look=0;
+try{look=Math.max(0,looks.indexOf(localStorage.getItem('corner24-art')))}catch{}
+const reducedMotion=matchMedia('(prefers-reduced-motion:reduce)');
 const celRT=new THREE.WebGLRenderTarget(1,1,{depthTexture:new THREE.DepthTexture(1,1,THREE.UnsignedIntType)});
-const celMat=new THREE.ShaderMaterial({uniforms:{tColor:{value:celRT.texture},tDepth:{value:celRT.depthTexture},texel:{value:new THREE.Vector2()},range:{value:1},px:{value:1},filmTime:{value:0},filmGrain:{value:matchMedia('(prefers-reduced-motion:reduce)').matches?0:.018}},depthTest:false,depthWrite:false,
-  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:`uniform sampler2D tColor,tDepth;uniform vec2 texel;uniform float range,px,filmTime,filmGrain;varying vec2 vUv;
-float D(vec2 o){return texture2D(tDepth,vUv+o*texel).x*range;}
-void main(){vec3 c=texture2D(tColor,vUv).rgb;float m=D(vec2(0.)),l=D(vec2(-1.,0.)),r=D(vec2(1.,0.)),u=D(vec2(0.,1.)),b=D(vec2(0.,-1.));
-  float sil=max(max(l,r),max(u,b))-m;                  // neighbour much farther: object edge
-  float crease=(abs(l+r-2.*m)+abs(u+b-2.*m))/px;       // slope change: fold between faces
-  float e=max(smoothstep(.2,.35,sil),smoothstep(1.,2.,crease))*.85; // higher thresholds keep packed shelves from going solid black
-  c=mix(c,vec3(.09,.07,.11),e);
-  float vignette=1.-.11*smoothstep(.27,.76,length((vUv-.5)*vec2(1.18,1.)));
-  float grain=(fract(sin(dot(gl_FragCoord.xy+filmTime*vec2(17.,11.),vec2(12.9898,78.233)))*43758.5453)-.5)*filmGrain;
-  gl_FragColor=vec4(clamp(c*vignette+grain,0.,1.),1.);}`});
+const celMat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{
+  tColor:{value:celRT.texture},tDepth:{value:celRT.depthTexture},texel:{value:new THREE.Vector2()},
+  world:{value:new THREE.Matrix4()},styleId:{value:0},seconds:{value:0},dusk:{value:0},grid:{value:new THREE.Vector2()}
+},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+fragmentShader:`
+uniform sampler2D tColor,tDepth;
+uniform mat4 world;
+uniform vec2 texel,grid;
+uniform float styleId,seconds,dusk;
+varying vec2 vUv;
+float depthAt(vec2 uv){return texture2D(tDepth,uv).r;}
+float pool(vec2 p,vec2 center,vec2 size){vec2 d=(p-center)/size;return exp(-dot(d,d));}
+float noise(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.00584))));}
+vec3 bloom(vec2 uv){vec3 c=texture2D(tColor,uv).rgb;return max(c-.59,0.);}
+void main(){
+  bool pixel=styleId>1.5;
+  vec2 cell=floor(vUv*grid);
+  vec2 uv=pixel?(cell+.5)/grid:vUv;
+  vec2 dx=vec2(texel.x,0.),dy=vec2(0.,texel.y);
+  float z=depthAt(uv);
+  vec3 c=texture2D(tColor,uv).rgb;
+  vec3 p=(world*vec4(uv*2.-1.,z*2.-1.,1.)).xyz;
+  vec4 diff=(vec4(depthAt(uv-dx),depthAt(uv+dx),depthAt(uv-dy),depthAt(uv+dy))-z)*199.9;
+  float outline=smoothstep(.18,.48,max(max(diff.x,diff.y),max(diff.z,diff.w)));
+  float radial=length((uv-.5)*vec2(1.,1.15));
+  if(styleId<.5){
+    // Soft, warm resin with diffuse contact shading along nearby silhouettes.
+    vec4 ao=(smoothstep(vec4(.045),vec4(.36),-diff)-smoothstep(vec4(.6),vec4(2.5),-diff));
+    c*=1.-dot(ao,vec4(.105));
+    c=mix(c,vec3(.22,.115,.075),outline*.22);
+    c=c*vec3(1.02,.975,.91)+vec3(.04,.026,.018);
+    if(z>=.99999)c=mix(vec3(.99,.81,.61),vec3(.55,.84,.82),uv.y)*mix(1.,.45,dusk);
+    c*=1.-.14*radial*radial;
+  }else if(!pixel){
+    // Ink silhouettes, backlit windows, pools of neon on wet pavement.
+    if(z>=.99999)c=mix(vec3(.22,.12,.29),vec3(.025,.075,.17),uv.y);
+    else{
+      c=c*vec3(.79,.87,1.)+vec3(.028,.028,.086);
+      c=mix(c,vec3(.028,.028,.105),outline*.73);
+      float street=smoothstep(4.7,5.4,p.z);
+      c*=1.-street*.36;
+      if(p.y<.035){
+        float ripple=.7+.3*noise(floor(p.xz*vec2(13.,66.))+floor(seconds*5.));
+        vec2 q=p.xz+vec2(.08*sin(p.z*56.+seconds*2.),0.);
+        c+=ripple*(vec3(.035,.63,.68)*pool(q,vec2(5.,6.3),vec2(1.1,4.3))
+          +vec3(.75,.095,.34)*pool(q,vec2(-4.4,7.8),vec2(1.5,4.))
+          +vec3(.92,.42,.07)*pool(q,vec2(1.,6.4),vec2(.65,3.6)));
+      }
+      c+=vec3(.02,.16,.22)*pool(p.xz,vec2(3.5,-4.),vec2(4.,1.45));
+    }
+    vec2 halo=texel*4.;
+    c+=.095*(bloom(uv+halo)+bloom(uv-halo)+bloom(uv+vec2(-halo.x,halo.y))+bloom(uv+vec2(halo.x,-halo.y)))*(1.-c);
+    c*=1.-.48*radial*radial;
+    c+=(noise(gl_FragCoord.xy)-.5)*.026;
+  }else{
+    // Snap the scene to a virtual framebuffer, then shade with a 2x2 ordered screen.
+    if(z>=.99999)c=mix(vec3(.48,.145,.33),vec3(.105,.066,.21),uv.y);
+    else{
+      float l=dot(c,vec3(.25,.6,.15));
+      c=mix(vec3(.10,.043,.19),vec3(1.,.81,.59),l)+1.28*(c-l);
+      c+=vec3(.04,.08,.18)*smoothstep(.12,.55,l);
+      if(p.z>5.2)c*=vec3(.91,.75,.98);
+      if(outline>.55)c=vec3(.10,.045,.18);
+    }
+    vec2 d=mod(cell,2.);
+    float threshold=(2.*mod(d.x+d.y,2.)+d.y-1.5)*.14;
+    c=floor(clamp(c,0.,1.)*vec3(9.,10.,11.)+.5+threshold)/vec3(9.,10.,11.);
+  }
+  gl_FragColor=vec4(clamp(c,0.,1.),1.);
+}`});
 const celScene=new THREE.Scene(),celCam=new THREE.Camera(),celQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),celMat);celQuad.frustumCulled=false;celScene.add(celQuad);
 const celV=new THREE.Vector2();
-function renderCel(){R.getDrawingBufferSize(celV);const w=celV.x*CEL_SS|0,h=celV.y*CEL_SS|0;if(celRT.width!==w||celRT.height!==h)celRT.setSize(w,h);
-  const k=CEL_INK*h/H,u=celMat.uniforms;u.texel.value.set(k/w,k/h);u.range.value=cam.far-cam.near;u.px.value=(cam.top-cam.bottom)/cam.zoom/h*k;
-  u.filmTime.value=performance.now()*.001;
-  R.setRenderTarget(celRT);R.render(scene,cam);R.setRenderTarget(null);R.render(celScene,celCam)}
+function renderCel(){
+  R.getDrawingBufferSize(celV);
+  const ss=look===2?1:Math.min(devicePixelRatio<1.5?1.5:1,Math.sqrt(2200000/(celV.x*celV.y)));
+  const w=Math.max(1,Math.round(celV.x*ss)),h=Math.max(1,Math.round(celV.y*ss));
+  if(celRT.width!==w||celRT.height!==h)celRT.setSize(w,h);
+  const u=celMat.uniforms,block=Math.max(1.6,Math.min(W,H)/310);
+  u.grid.value.set(Math.round(W/block),Math.round(H/block));
+  const ink=look===2?block:look===1?1.15:1.7;
+  u.texel.value.set(ink/W,ink/H);u.styleId.value=look;u.dusk.value=night;
+  u.seconds.value=reducedMotion.matches?0:performance.now()*.001;
+  R.setRenderTarget(celRT);R.render(scene,cam);R.setRenderTarget(null);
+  u.world.value.multiplyMatrices(cam.matrixWorld,cam.projectionMatrixInverse);
+  R.render(celScene,celCam)
+}
 const scene=new THREE.Scene();const sky=new THREE.Color('#cfe8f3');scene.background=sky;
 const cam=new THREE.OrthographicCamera(-10,10,10,-10,.1,200);
 const T=new THREE.Vector3(.6,.4,1.0);cam.position.copy(T).add(new THREE.Vector3(18,16,18));cam.lookAt(T);
@@ -865,6 +996,7 @@ function person(shirt,skin,hair,pants,cap){const g=new THREE.Group(),legs=[],arm
   part(PG.neck,skin,0,1.27,0,g);
   for(const s of[-1,1]){const a=new THREE.Group();a.position.set(s*.27,1.16,0);
     part(PG.sleeve,shirt,0,-.1,0,a);part(PG.fore,skin,0,-.36,.01,a);part(PG.hand,skin,0,-.54,.015,a);g.add(a);arms.push(a)}
+  const faceStart=g.children.length;
   const head=part(PG.head,skin,0,1.45,0,g);head.scale.set(1,1.06,1);
   for(const s of[-1,1]){part(PG.ear,skin,s*.195,1.44,-.01,g).scale.set(.6,1,.8);part(PG.eye,DARK,s*.072,1.465,.178,g).scale.set(1,1.25,.6);B(.06,.014,.02,hair,s*.075,1.52,.18,g)}
   part(PG.nose,skin,0,1.42,.198,g).scale.set(1,.9,.8);B(.07,.012,.012,'#9c4a3a',0,1.365,.19,g);
@@ -873,8 +1005,11 @@ function person(shirt,skin,hair,pants,cap){const g=new THREE.Group(),legs=[],arm
     if(style===1)part(PG.bun,hair,0,1.66,-.12,g);
     if(style===2)part(PG.pony,hair,0,1.33,-.22,g).rotation.x=.25;
     if(style===3)part(PG.long,hair,0,1.32,-.08,g).scale.set(1.05,1,.6)}
+  const face=new THREE.Group();face.name='character-face';face.position.y=1.45;
+  for(const piece of g.children.slice(faceStart)){piece.position.y-=1.45;face.add(piece)}
+  g.add(face);styleFace(face);
   const holdM=B(.24,.24,.24,'#fff',0,.74,.3,g);holdM.visible=false;g.scale.setScalar(.95);
-  return{g,legs,arms,holdM}}
+  return{g,legs,arms,holdM,faceGroup:face}}
 // A flat microwave tray sits between two die-cut sheets lifted together at the handles.
 let bentoSlingTemplate;
 function carryBento(walker,item){
@@ -1009,7 +1144,7 @@ class Cust extends Walker{
     if(!quick&&!student&&this.ok!=='drunk'&&Math.random()<(raining?.35:.2))this.mount()}
   mount(){const k=PARKED.indexOf(0);if(k<0)return;PARKED[k]=1;this.pk=k;const px=PARK[k],x0=this.exitX>0?-13:13;
     this.sc=scooter(x0,9.6,pick(['#e8412c','#f3f3f3','#2b6cb0','#7ac143','#f2a93b','#1d1d1d']),0);this.sc.position.y=-STEP;this.sp=[v(px,x0<0?11.2:9.6),v(px,Math.random()<.25?7.2:7.7)];this.sc.position.z=x0<0?11.2:9.6;this.state='ride-in';this.path=[];
-    const hc=pick(['#f3f3f3','#1d1d1d','#e8412c','#ffd23f','#7a8794']);this.helmet=new THREE.Mesh(new THREE.SphereGeometry(.25,12,8,0,Math.PI*2,0,Math.PI*.62),mat(hc));this.helmet.position.y=1.47;this.g.add(this.helmet);
+    const hc=pick(['#f3f3f3','#1d1d1d','#e8412c','#ffd23f','#7a8794']);this.helmet=new THREE.Mesh(new THREE.SphereGeometry(.25,12,8,0,Math.PI*2,0,Math.PI*.62),mat(hc));this.helmet.position.y=.02;this.faceGroup.add(this.helmet);
     if(raining)this.coat=B(.62,.98,.44,pick(['#f2d22e','#3d82c4','#7a8794']),0,.3,0,this.g,{transparent:true,opacity:.6});SFX.vroom()}
   ride(dt){const sc=this.sc,t=this.sp[0];
     if(t){const dx=t.x-sc.position.x,dz=t.z-sc.position.z,d=Math.hypot(dx,dz),st=6*dt;if(d>.01)sc.rotation.y=Math.atan2(dx,dz);if(d<=st){sc.position.x=t.x;sc.position.z=t.z;this.sp.shift()}else{sc.position.x+=dx/d*st;sc.position.z+=dz/d*st}}
@@ -1157,7 +1292,7 @@ function startSess(c){const lines=c.got.map(it=>({it,sc:false,heated:false,ht:0}
   if(c.ok==='big'){zh.push('我只有千元鈔喔');en.push('only have a NT$1000 bill')}
   if(c.ok==='haggle'){zh.push('這快過期了吧？算便宜一點啦');en.push('nearly expired, give me a discount')}
   s.ok=c.ok;s.cut=c.ok==='cut';if(c.ok)stats.ok++;s.hidden=c.ok==='phone';
-  s.zh=zh.join('，');s.en=en.join(' · ');sess=s;if(s.pkg)c.say('我要取貨，手機末三碼 '+s.pkg.code,Infinity,'Parcel pickup, phone ends in '+s.pkg.code);
+  s.zh=zh.join('，');s.en=en.join(' · ');sess=s;if(mode==='challenge')$('#panel').scrollTop=0;if(s.pkg)c.say('我要取貨，手機末三碼 '+s.pkg.code,Infinity,'Parcel pickup, phone ends in '+s.pkg.code);
   else c.say(s.hidden?'喂？對啦我在超商…':s.zh,Infinity,s.hidden?'':s.en);
   bump()}
 const CPAY=()=>({cash:PAYS.cash,card:{n:'感應卡片',en:'tap card'},line:PAYS.line}); // customer mode: the reader takes EasyCard or credit card alike
@@ -1196,7 +1331,7 @@ function done(){const s=sess,c=s.c,m=s.m,short=s.short;rep=clamp(rep+(m-.6)*.35,
     if(!s.bag)c.holdM.visible=false;
   }
   if(s.inv)toast((s.invType==='carrier'?'發票存入手機載具 · Saved to carrier':`統一發票 AB-${String(Math.floor(Math.random()*1e8)).padStart(8,'0')}${s.invType==='tax'?' · 統編 '+s.taxId:''}`)+` · NT$${s.T}`);
-  queue.shift();if(c.gang)c.hangOut();else if(c.camp||(c.got.some(it=>fresh.items.includes(it)||it.k==='oden')&&Math.random()<.35))c.sitDown();else c.leave();sess=null}
+  queue.shift();if(c.gang)c.hangOut();else if(c.camp||(c.got.some(it=>fresh.items.includes(it)||it.k==='oden')&&Math.random()<.35))c.sitDown();else c.leave();sess=null;if(mode==='challenge')$('#panel').scrollTop=0}
 function hush(){clerk.say('不好意思，請小聲一點喔',2.2);customers.filter(c=>c.hanging).forEach(c=>{c.quiet=true;c.hangT=Math.min(c.hangT,6);c.say(pick(['好啦好啦…','走了走了','歹勢歹勢']),1.8)});bump()}
 function noStir(){const st=customers.find(c=>c.stir);if(st){st.warned=true;st.stirT=Math.min(st.stirT,.5);st.mood-=.1;clerk.say('不好意思，請用夾子，不要翻喔！',2.2);st.say('好啦…',1.5)}bump()}
 /* store mode: anyone who needs the clerk's attention gets a red ! over their head; click them to deal with it */
@@ -1235,11 +1370,12 @@ function renderCounter(){const el=$('#counter'),sw='';
       return `<div class="line heatable-item"><span class="n">${l.it.n}<small>包裝標示 微波 ${l.it.mw||3} 號 · Label: microwave ${l.it.mw||3}</small></span>${price}<div class="item-actions">${heat}${scan}</div></div>`;
     }).join('');
     h+=s.add.map((e,i)=>`<div class="line"><span class="n">${e.n}</span><span class="p">NT$${e.p}</span><button data-a="unadd" data-i="${i}">移除 Remove</button></div>`).join('');
-    h+=`<div class="row">${EXTRAS.concat(LIGHTER).map(e=>`<button data-a="add" data-id="${e.id}" ${away?'disabled':''}>+ ${e.n} ${e.en} ${e.p}</button>`).join('')}<button data-a="bag" class="${s.bag?'on':''}" ${away?'disabled':''}>${s.bag?'✓ ':''}袋子 Bag +2</button>${s.cig?`</div><div class="row">香菸櫃 Cigarettes ${CIGS.map(g=>`<button data-a="cig" data-id="${g.id}" ${away?'disabled':''}>${g.k}</button>`).join('')}`:''}${s.ok==='haggle'?`<button data-a="disc" class="${s.disc?'on':''}" ${away?'disabled':''}>${s.disc?'✓ ':''}打九折 10% off</button>`:''}</div>`;
+    if(mode!=='challenge')h+=`<div class="row">${EXTRAS.concat(LIGHTER).map(e=>`<button data-a="add" data-id="${e.id}" ${away?'disabled':''}>+ ${e.n} ${e.en} ${e.p}</button>`).join('')}<button data-a="bag" class="${s.bag?'on':''}" ${away?'disabled':''}>${s.bag?'✓ ':''}袋子 Bag +2</button>${s.cig?`</div><div class="row">香菸櫃 Cigarettes ${CIGS.map(g=>`<button data-a="cig" data-id="${g.id}" ${away?'disabled':''}>${g.k}</button>`).join('')}`:''}${s.ok==='haggle'?`<button data-a="disc" class="${s.disc?'on':''}" ${away?'disabled':''}>${s.disc?'✓ ':''}打九折 10% off</button>`:''}</div>`;
+    else if(s.ok==='haggle')h+=`<div class="row"><button data-a="disc" class="${s.disc?'on':''}" ${away?'disabled':''}>${s.disc?'✓ ':''}打九折 10% off</button></div>`;
     const ready=s.lines.length&&s.lines.every(l=>l.sc)&&!s.lines.some(l=>l.ht>0)&&!away;
-    h+=`<div class="row">發票 Invoice ${[['paper','紙本 Paper'],['carrier','掃載具 Carrier'],['tax','打統編 Tax ID']].map(([k,n])=>`<button data-a="inv" data-v="${k}" class="${(s.invType||'paper')===k?'on':''}" ${away?'disabled':''}>${n}</button>`).join('')}</div>`;
+    h+=`<div class="row">發票 Invoice ${(mode==='challenge'?[['paper','紙本 Paper'],['carrier','掃載具 Carrier']]:[['paper','紙本 Paper'],['carrier','掃載具 Carrier'],['tax','打統編 Tax ID']]).map(([k,n])=>`<button data-a="inv" data-v="${k}" class="${(s.invType||'paper')===k?'on':''}" ${away?'disabled':''}>${n}</button>`).join('')}</div>`;
     const sendingParcel=s.c.errand==='send';
-    const paymentOptions=sendingParcel?{cash:PAYS.cash}:PAYS;
+    const paymentOptions=sendingParcel?{cash:PAYS.cash}:mode==='challenge'?{[s.pay]:PAYS[s.pay]}:PAYS;
     h+=`<div class="total"><span>合計 Total</span><b>NT$${total(s)}</b></div><div class="row">${s.selfTap?`<p class="paynote">客人拿著${PAYS[s.pay].n}等著感應<small>They will tap the reader as soon as the total is up</small></p>`:Object.entries(paymentOptions).map(([k,p])=>`<button class="pri" style="flex:1" data-a="pay" data-m="${k}" ${ready?'':'disabled'}>${payL(p)}</button>`).join('')}</div><p class="tip">${s.selfTap?'客人拿著卡片，掃完就會直接感應 · Card in hand: they will tap as soon as the last item is scanned':sendingParcel?'店到店寄件只收現金 · Cash only for parcel shipping':'按客人說的付款方式結帳 · Ring up with the payment they asked for'}</p>`}
   else if(s.phase==='card')h+=`<div class="total"><span>合計 Total</span><b>NT$${s.T}</b></div><p class="paynote">客人拿出${s.pay==='line'?'手機的 LINE Pay 付款碼':PAYS[s.pay].n}。<small>Paying with ${PAYS[s.pay].en}.</small></p><button class="pri big" data-a="tap" ${away?'disabled':''}>${PAYS[s.pay].tap}</button>`;
   else if(s.phase==='oops')h+=`<p class="paynote">「啊！我有載具，發票可以作廢重開嗎？」<small>Invoice already printed. Void and reprint to their phone carrier?</small></p><div class="row"><button class="pri" style="flex:1" data-a="reprint" ${s.rt>0||away?'disabled':''}>${s.rt>0?'作廢重印中… Reprinting':'作廢重開 Reprint'}</button><button data-a="refuse" ${s.rt>0||away?'disabled':''}>不行喔 No</button></div>`;
@@ -1491,7 +1627,7 @@ let talks=0,cop=null;
 function siren(){for(let i=0;i<6;i++)tone(i%2?620:880,.32,'square',.05,i*.35)}
 function callCops(why){if(cop)return;cop=new Walker(person('#1f2f5a',pick(SKIN),'#1d1d1d','#1f2f5a'),13,9.6);cop.sc=scooter(13,9.6,'#f3f3f3',0);cop.sc.position.y=-STEP;
   cop.lights=[B(.12,.08,.12,'#2b6cb0',-.1,.98,.44,cop.sc),B(.12,.08,.12,'#e8412c',.1,.98,.44,cop.sc)];
-  const hm=new THREE.Mesh(new THREE.SphereGeometry(.25,12,8,0,Math.PI*2,0,Math.PI*.62),mat('#f3f3f3'));hm.position.y=1.47;cop.g.add(hm);
+  const hm=new THREE.Mesh(new THREE.SphereGeometry(.25,12,8,0,Math.PI*2,0,Math.PI*.62),mat('#f3f3f3'));hm.position.y=.02;cop.faceGroup.add(hm);
   cop.sp=[v(3.5,9.6),v(3.5,7.7)];cop.state='ride';cop.why=why;cop.speed=2.6;setTimeout(()=>{siren();SFX.vroom()},2500)}
 /* walking out with unpaid stuff: the clerk runs after you. Second time, they call the police. */
 const OUT=[v(-5.9,4.4),v(-3.9,4.4),v(-3.9,2.5)];
@@ -1571,6 +1707,7 @@ function updateObjective(){
         if(sess.needId&&!sess.idDone){title='先確認客人的年齡';hint='Ask for ID before selling restricted items'}
         else if(left){title=`掃描商品 · 還有 ${left} 件`;hint='Scan each item at the counter'}
         else if(sess.lines.some(l=>l.ht>0)){title='等微波完成';hint='The microwave is running'}
+        else if(mode==='challenge'){title='選發票並完成結帳';hint='Choose the receipt and requested payment'}
         else{title='完成客人的要求';hint='Check heating, bag, receipt and payment'}
       }else if(sess.phase==='card'){title='完成感應付款';hint='Tap the payment button at the counter'}
       else if(sess.phase==='change'){title='找正確的零錢';hint='Count the change before finishing'}
@@ -1590,7 +1727,10 @@ const glowM=new THREE.MeshBasicMaterial({map:tex(64,64,(g,w,h)=>{const gr=g.crea
 const glow=new THREE.Mesh(new THREE.PlaneGeometry(14.5,3.2),glowM);glow.rotation.x=-Math.PI/2;glow.position.set(.25,.012-STEP,6.65);scene.add(glow); // light spilling onto the 騎樓
 let night=0;
 function updSky(){const h=HR();let i=0;while(i<SKY.length-2&&h>SKY[i+1][0])i++;const[a,ca]=SKY[i],[b,cb]=SKY[i+1];sky.copy(ca).lerp(cb,clamp((h-a)/(b-a),0,1));
-  if(raining)sky.lerp(rainC,.55);stage.style.background='#'+sky.getHexString();night=h>=12?clamp((h-18)/1.5,0,1):clamp(6.8-h,0,1);sun.intensity=1.05-night*.85;bulb.material.emissiveIntensity=night*1.2;LAMPS.forEach(l=>l.intensity=night*.85);glowM.opacity=night*.32;amb()}
+  if(raining)sky.lerp(rainC,.55);stage.style.background='#'+sky.getHexString();night=h>=12?clamp((h-18)/1.5,0,1):clamp(6.8-h,0,1);
+  const dark=look===1?.8+.2*night:look===2?.42+.58*night:night;
+  sun.intensity=(look===0?.83:.94)-dark*.73;bulb.material.emissiveIntensity=.25+dark*1.2;
+  LAMPS.forEach(l=>l.intensity=.035+dark*(look===1?.61:.59));glowM.opacity=dark*.44;amb()}
 function events(dt){const r=gmin>=rainAt&&gmin<rainAt+110;if(r!==raining){raining=r;rain.visible=r;UMBS.forEach((u,i)=>u.visible=i<2||r);toast(r?'午後雷陣雨！雨傘會賣很快 · Afternoon shower: umbrellas sell fast':'雨停了 · The rain stopped')}
   if(raining&&Math.random()<dt*.12){flash=1;SFX.thunder()}
   if(!gangDone&&HR()>=22.5){gangDone=true;gang=3+(Math.random()<.5);toast('一群喝醉的人走進來了… · A rowdy group walks in')}
@@ -2110,7 +2250,7 @@ function updDelivery(dt){if(mode==='cust'||mode==='challenge')return;
   if(!order){if(gmin<END-60&&(orderT-=dt)<=0){orderT=rand(35,65);const items=[...Array(2+Math.floor(Math.random()*3))].map(()=>{const cat=pick(CATS);return{cat,it:pick(cat.items)}});
     order={no:'#'+(100+Math.floor(Math.random()*900)),items,total:items.reduce((a,x)=>a+x.it.p,0),packed:false,eta:rand(22,36)};SFX.card();toast(`外送平台新訂單 ${order.no} · New delivery order`)}}
   else if(!courier&&(order.eta-=dt)<=0){const col=pick(['#ff2b85','#10a85a']);courier=new Walker(person(col,pick(SKIN),pick(HAIR),'#2d3540'),-9.5,6.2);
-    B(.46,.46,.32,col,0,.72,-.32,courier.g);const hm=new THREE.Mesh(new THREE.SphereGeometry(.25,12,8,0,Math.PI*2,0,Math.PI*.6),mat(col));hm.position.y=1.47;courier.g.add(hm);
+    B(.46,.46,.32,col,0,.72,-.32,courier.g);const hm=new THREE.Mesh(new THREE.SphereGeometry(.25,12,8,0,Math.PI*2,0,Math.PI*.6),mat(col));hm.position.y=.02;courier.faceGroup.add(hm);
     courier.path=cWay.slice();courier.speed=2.8;courier.state='walk';courier.pat=1;courier.order=order}
   const c=courier;if(!c)return;c.step(dt);if(c.path.length)return;
   const go=()=>{c.state='leave';c.path=cWay.slice(0,-1).reverse().concat([v(10.5,6.2)]);bump()};
@@ -2144,7 +2284,7 @@ function stepDogOut(dt){const D=dogOut,w=D.w;
   w.step(dt);if(D.st.visible)w.arms[0].rotation.x=w.arms[1].rotation.x=-1.2;else w.arms[1].rotation.x=-.4;
   const a=Math.sin(w.ph*1.6)*.5;D.lp.legs.forEach((l,i)=>l.rotation.x=i%3?a:-a);if(!w.path.length)w.g.visible=false}
 function ambient(dt){
-  if(flash>0)flash=Math.max(0,flash-dt*3);hemi.intensity=.42-night*.25+flash*1.6;
+  if(flash>0)flash=Math.max(0,flash-dt*3);hemi.intensity=[.58-night*.34,.31-night*.08,.47-night*.19][look]+flash*1.6;
   if((bigT-=dt)<=0){bigT=rand(6,16);const b=BIGS.find(b=>!b.g.visible);if(b){b.dir=Math.random()<.5?1:-1;b.g.position.set(-b.dir*17,-STEP,b.dir>0?11.35:10);b.g.rotation.y=b.dir>0?0:Math.PI;b.g.visible=true;b.v=rand(9,13);setTimeout(SFX.whoosh,900)}}
   BIGS.forEach(b=>{if(!b.g.visible)return;b.g.position.x+=b.dir*b.v*dt;if(Math.abs(b.g.position.x)>17.5)b.g.visible=false});
   stepDogOut(dt);
@@ -2199,6 +2339,7 @@ $('#pause-game').addEventListener('click',()=>{
   for(const key in KEYS)KEYS[key]=0;
   $('#ocard').innerHTML='<h1>已暫停<span>Paused</span></h1><button type="button" class="pri big" data-resume aria-label="繼續遊戲 · Resume" title="繼續遊戲 · Resume"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6 4.5a1 1 0 0 1 1.5-.86l13 7.5a1 1 0 0 1 0 1.72l-13 7.5A1 1 0 0 1 6 19.5z"/></svg></button><p>選擇其他模式會重新開局。<small> Choose a mode to start a new game.</small></p>'+MODES;
   $('#overlay').classList.remove('hide');
+  $('#ocard [data-resume]').after(stylePicker());
   $('#ocard [data-resume]').focus();
 });
 $('#overlay').addEventListener('click',e=>{
@@ -2214,21 +2355,102 @@ $('#overlay').addEventListener('click',e=>{const sb=e.target.closest('[data-shif
   setTimeout(()=>{selectingShift=false;sb.classList.remove('selecting');startShift(sb.dataset.shift)},matchMedia('(prefers-reduced-motion:reduce)').matches?0:400)
 });
 function startShift(md){paused=false;
+  document.body.classList.remove('title-screen');
   if(shelfFocus||viewBeforeShelf)leaveShelfFocus();
   const mem=md.startsWith('cust-')?MEM[md.slice(5)]:null;mode=mem?'cust':md==='challenge'?'challenge':'store';reset(mem?mem.sh:md==='challenge'?'night':md);document.body.classList.toggle('custmode',mode==='cust');document.body.classList.toggle('challenge-mode',mode==='challenge');$('#overlay').classList.add('hide');running=true;
-  if(mode==='challenge'){challengeDate=taipeiDay();challengeTime=0;challengeNext=0;challengeLineup=challengeRoster();gmin=24*60+137;END=gmin+CHALLENGE_SECONDS;gangDone=true;truckAt=Infinity;orderT=Infinity;$('#seconds-left').textContent='90s';toast('02:17 半夜尖峰！90 秒內服務客人 · Midnight rush: serve as many customers as you can');return}
-  if(mode==='cust'){startMemory(md.slice(5));toast('你是客人！點地板或用方向鍵 WASD 走路，點貨架看眼前的商品，熱水機、茶葉蛋、關東煮、ibon、印表機、ATM 都能用 · Click the floor or use arrow keys to walk, click a shelf to see what is in front of you');return}
-  toast(shift==='day'?'早安！07:00 開店了 · Good morning, the store is open':'19:00 晚班交接，辛苦了 · Night shift starts')}
+  if(mode==='challenge'){challengeDate=taipeiDay();challengeTime=0;challengeNext=0;challengeLineup=challengeRoster();gmin=24*60+137;END=gmin+CHALLENGE_SECONDS;gangDone=true;truckAt=Infinity;orderT=Infinity;$('#seconds-left').textContent='90s';syncStartUI();toast('02:17 半夜尖峰！90 秒內服務客人 · Midnight rush: serve as many customers as you can');return}
+  if(mode==='cust'){startMemory(md.slice(5));syncStartUI();toast('你是客人！點地板走路，點貨架逛逛 · Tap the floor to walk, then tap a shelf to browse');return}
+  syncStartUI();toast(shift==='day'?'早安！07:00 開店了 · Good morning, the store is open':'19:00 晚班交接，辛苦了 · Night shift starts')}
+function syncStartUI(){updSky();updHud();updateObjective()}
+
+/* ---------- Live art direction. Only visual state changes on selection. ---------- */
+function styleFace(face){
+  const size=[1.48,1,1.19][look];
+  face.scale.set(size,size,size);face.position.y=1.45+(size-1)*.16
+}
+const artNames=['Little Taipei','Midnight Taipei','After Hours'];
+const artLabels=['小小台北','午夜台北','打烊後'];
+const artIcons=[
+  '<path fill="#fff2cd" d="M4 12h24v14H4z"/><path fill="#187369" d="M7 15h8v8H7zm11 0h7v11h-7z"/><path fill="#ff7943" d="M5 5h22l4 8H1z"/><path fill="#ffe78d" d="M11 5h4v8H8zm7 0h4l3 8h-7z"/>',
+  '<path fill="#ffdb93" d="M21 3A12 12 0 1 0 29 20 12 12 0 0 1 21 3"/><path fill="#6bf2fc" d="m24 5 1.4 4.5L30 11l-4.6 1.5L24 17l-1.5-4.5L18 11l4.5-1.5z"/>',
+  '<path fill="#fa709e" d="M4 7h24v18H4z"/><path fill="#271839" d="M7 10h18v12H7z"/><path fill="#7af6ec" d="M9 11h6v6h-4v2h4v2H9v-6h4v-2H9zm8 0h2v4h2v-4h2v10h-2v-4h-4z"/>'
+];
+function stylePicker(){
+  const bar=document.createElement('div');bar.className='looks';bar.setAttribute('role','group');bar.setAttribute('aria-label','畫風 · Art style');
+  artNames.forEach((name,i)=>{
+    const b=document.createElement('button');b.type='button';b.dataset.look=looks[i];b.title=artLabels[i]+' · '+name;
+    b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(i===look));
+    b.innerHTML='<svg viewBox="0 0 32 30" aria-hidden="true">'+artIcons[i]+'</svg><span>'+artLabels[i]+'<small>'+name+'</small></span>';
+    b.addEventListener('click',()=>{if(i===look)return;look=i;applyArt();try{localStorage.setItem('corner24-art',looks[i])}catch{}});
+    bar.appendChild(b)
+  });return bar
+}
+// Props live outside the pick lists. Their geometry and textures are built only once.
+const sets=looks.map(()=>{const g=new THREE.Group();scene.add(g);return g});
+function lightBox(parent,x,z,word,ink,bg,pixel=false){
+  const sign=tex(128,384,g=>{
+    g.fillStyle=bg;g.fillRect(0,0,128,384);g.fillStyle=g.strokeStyle=ink;
+    g.lineWidth=pixel?9:4;g.strokeRect(7,7,114,370);g.textAlign='center';g.textBaseline='middle';
+    g.font='900 80px "Noto Sans TC",sans-serif';
+    [...word].forEach((ch,i)=>g.fillText(ch,64,63+i*88));
+    g.font='bold 65px monospace';g.fillText('24',64,325)
+  });
+  const box=B(.9,2.85,.21,bg,x,.48,z,parent);
+  const panel=new THREE.Mesh(new THREE.PlaneGeometry(.89,2.82),new THREE.MeshBasicMaterial({map:sign,side:THREE.DoubleSide}));
+  panel.position.z=.111;box.add(panel);box.rotation.y=.62;
+  B(.11,.64,.11,bg,x,0,z,parent)
+}
+lightBox(sets[1],-6.7,5.55,'夜未眠','#ff93c2','#491943');
+lightBox(sets[2],-6.7,5.55,'營業中','#51fff1','#321443',true);
+for(const x of [-6.65,3.58,6.92]){
+  C(.29,.2,.45,'#cb7049',x,0,5.53,sets[0]);C(.32,.31,.09,'#ffb76e',x,.4,5.53,sets[0]);
+  for(let i=0;i<6;i++){
+    const a=i*2.4;
+    const leaf=part(new THREE.SphereGeometry(.18,10,7),i%2?'#259779':'#72b85b',x+Math.cos(a)*.15,.64+i*.029,5.53+Math.sin(a)*.15,sets[0]);
+    leaf.scale.set(.72,1.87,.72);leaf.rotation.z=Math.cos(a)*.75;leaf.rotation.x=-Math.sin(a)*.75
+  }
+}
+// Hand-built LED marquees on the rear wall in the pixel edition.
+for(let i=0;i<3;i++){
+  const sign=tex(96,24,g=>{
+    g.fillStyle='#211333';g.fillRect(0,0,96,24);g.fillStyle=['#ff7196','#4cfff3','#ffe378'][i];
+    g.font='bold 16px monospace';g.textAlign='center';g.fillText(['24 / 7','FRESH','OPEN'][i],48,18);
+    g.fillRect(0,0,96,1);g.fillRect(0,23,96,1)
+  });
+  sign.magFilter=THREE.NearestFilter;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(2.05,.52),new THREE.MeshBasicMaterial({map:sign}));
+  m.position.set(1.15+i*2.2,2.51,-3.83);sets[2].add(m)
+}
+function applyArt(){
+  document.body.dataset.art=looks[look];
+  document.querySelectorAll('[data-look]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.look===looks[look])));
+  sets.forEach((g,i)=>g.visible=i===look);
+  scene.traverse(o=>{if(o.name==='character-face')styleFace(o)});
+  hemi.color.set(['#fff4dc','#95baff','#ffb8db'][look]);hemi.groundColor.set(['#f2beb0','#8552bf','#9a68cd'][look]);
+  sun.color.set(['#ffefd6','#b2c6ff','#ffb174'][look]);
+  LAMPS.forEach((l,i)=>l.color.set(look===1?['#ff94c2','#ffdfab','#84ecff','#ffbc89','#62ffff'][i]:look===2?(i%2?'#ff78b9':'#69fafa'):'#fff3dc'));
+  floor.material.color.set(['#ebd9c4','#a7b6d7','#d7a8bd'][look]);
+  walk.material.color.set(['#ffe7c7','#747bad','#ce91bf'][look]);
+  rain.material.depthWrite=false;rain.material.opacity=look===1?.44:.65;
+  TOON_GRAD.minFilter=TOON_GRAD.magFilter=look===0?THREE.LinearFilter:THREE.NearestFilter;
+  TOON_GRAD.needsUpdate=true;
+  updSky();
+}
+$('#ocard .sub').after(stylePicker());$('#view-controls').append(stylePicker());
+applyArt();
 
 /* ---------- loop ---------- */
 let last=performance.now(),lastVer=-1,slow=0,door=0;
-function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+function loop(now){
+  if(!running&&now-last<50){requestAnimationFrame(loop);return}
+  const dt=Math.min(.05,(now-last)/1000);last=now;
   if(running){gmin=Math.min(END,gmin+dt*(mode==='challenge'?1:RATE));if(mode==='challenge')updateChallenge(dt);else updSpawn(dt);customers.forEach(c=>c.update(dt));
     customers=customers.filter(c=>{if(c.dead){scene.remove(c.g);if(c.sc)scene.remove(c.sc);c.el.remove();return false}return true});
     updQueue(dt);updClerk(dt);updSess(dt);events(dt);updDelivery(dt);if(player)updPlayer(dt);if(cop)updCop(dt);
     if(mode==='challenge'&&challengeTime>=CHALLENGE_SECONDS){running=false;showEnd()}
     else if(mode==='store'&&gmin>=END&&!customers.length){running=false;showEnd()}}
   const near=[clerk,...(mate.g.visible?[mate]:[]),...customers,...(courier?[courier]:[]),...(player?[player]:[]),...(cop?[cop]:[])].some(w=>Math.hypot(w.x-5,w.z-5)<1.7);door+=((near?1:0)-door)*Math.min(1,dt*7);doorL.position.x=4.45-door;doorR.position.x=5.55+door;
+  rain.visible=raining||(look===1&&!reducedMotion.matches);
   if(rain.visible){drops.forEach((d,i)=>{d.y-=dt*13;if(d.y<0)d.y+=7;rp.set([d.x,d.y,d.z,d.x-.04,d.y+.4,d.z],i*6)});rain.geometry.attributes.position.needsUpdate=true}
   ambient(dt);
   if(ver!==lastVer){lastVer=ver;renderCounter();renderBasket()}
