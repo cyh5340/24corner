@@ -1,0 +1,45 @@
+#modes .walk-entry{background:linear-gradient(115deg,#14394a,#10534f);border:1px solid #80e9ce;box-shadow:inset 4px 0 #ffcc59;margin-top:10px;color:white}
+#walk-ui{display:none}
+body.custmode #walk-ui{position:absolute;display:flex;right:14px;bottom:14px;gap:6px;z-index:2;align-items:center}
+#walk-ui button,#walk-help{background:#0a1c26ed;color:#fff;border:1px solid #ffffff44;font-size:13px;padding:8px 14px;box-shadow:0 3px 16px #0003}
+#walk-ui button:first-child{color:#ffda75}
+body:not(.walking) #walk-ui button:not(:first-child),body:not(.walking) #walk-help,#stage:has(#shelfv:not(.hide),#shelf-focus:not(.hide)) #walk-ui,#stage:has(#shelfv:not(.hide),#shelf-focus:not(.hide)) #walk-help{display:none}
+body.walking #app{display:block}
+body.walking #stage{height:100dvh}
+body.walking #view-controls,body.walking #objective,body.walking #zoom-hint,body.walking #panel{display:none}
+body.walking.bag-open #panel{position:absolute;right:12px;bottom:72px;z-index:3;display:block;max-height:calc(100dvh - 155px);width:min(380px,94vw);border-radius:18px;overflow:auto;background:#10292a}
+body.walking #basket{display:block}
+body.walking #hud{right:auto;max-width:calc(100% - 22px)}
+body.walking #c{cursor:grab}
+body.walking #stage:after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,#04172836)}
+#walk-help{position:absolute;pointer-events:none;bottom:14px;left:14px;border-radius:12px;transition:opacity .6s}
+body.walking #toast{top:60px;bottom:auto;width:max-content;max-width:88%;height:auto}
+body.walking #shelfv{z-index:4}
+body.walking #shelfv:has(.cupv){left:auto;width:min(325px,35%);max-height:80%;border:1px solid #ffffff40;background:#111c25e6;color:#fff;backdrop-filter:blur(12px);box-shadow:0 8px 32px #0004}
+body.walking #shelfv:has(.cupv) header{background:none;padding-bottom:0}
+body.walking #shelfv:has(.cupv) .cupv{display:none}
+body.walking #shelfv:has(.cupv) .paynote{color:white;background:none}
+body.walking #shelfv:has(.cupv) small{color:#becdd4}
+body.walking #shelfv:has(.cupv) .row{flex-wrap:wrap}
+@media(max-aspect-ratio:1/1){
+ body.walking #shelfv:has(.cupv){left:10px;right:10px;bottom:10px;width:auto;max-height:28%}
+ body.walking #shelfv:has(.cupv) small,body.walking #shelfv:has(.cupv) header{display:none}
+}
+@media(max-width:850px){#walk-help{bottom:69px;font-size:11px}body.walking #hud .brand,body.walking #hud .stat small{display:none}body.custmode #walk-ui{right:7px;bottom:9px}#walk-ui button{padding:5px 9px;font-size:12px}body.custmode:not(.walking) #walk-ui{bottom:62px}}
+
+#serve{position:absolute;bottom:68px;left:50%;transform:translateX(-50%);width:min(680px,96vw);max-height:35dvh;overflow:auto;z-index:3;background:#0c181af2;border-top:2px solid #d5ae73;padding:8px;color:white}
+#serve div{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+#serve button{border-radius:3px;padding:8px;background:#263537;color:#f0f0e7;border:1px solid #ffffff25;font:600 14px "Microsoft JhengHei",sans-serif;box-shadow:none;flex:auto}
+#serve div:first-child button{border:none;background:transparent;color:#f5c88a}
+#serve button:hover,#serve button:focus-visible{background:#49615c}
+#serve button:disabled{opacity:.48}
+body.bag-open #serve,#stage:has(#serve:not([hidden])) #walk-help{display:none}
+
+body:not(.walking) #find-hot,#stage:has(#serve:not([hidden])) #find-hot{display:none}
+@media(max-width:520px){body.walking #stage #walk-ui{width:99%;padding:0;justify-content:center;right:0}
+body.walking #stage #walk-ui button{font-size:11px;padding:7px 5px;letter-spacing:0}}
+
+#serve .fill-status{align-self:center;padding:7px;font:600 14px "Microsoft JhengHei",sans-serif}
+#serve meter{width:100px;vertical-align:middle;margin:0 7px}
+#serve .fill-status b{display:inline-block;width:41px;color:#ffdb9d}
+#serve [data-pick="done"]:enabled,#serve [data-pick="pour"]:enabled{background:#99512c}

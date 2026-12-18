@@ -1,0 +1,139 @@
+/* The world stays visible behind inspection and equipment controls. */
+body:not(.walking) #hud .stat:not(button)>svg{display:none}
+.visit-times{display:flex;gap:6px;margin-top:5px}
+.visit-times button{flex:1;font-size:12px;padding:7px;background:#153839;color:#ece6d5;border:1px solid #779c93}
+#visit{display:none}
+body.walking:not(.bag-open) #stage:not(:has(#shelfv:not(.hide),#shelf-focus:not(.hide),#serve:not([hidden]))) #visit:not(:empty){display:flex;position:absolute;bottom:82px;left:20px;z-index:2;gap:5px}
+#visit button,#visit span{font:600 13px "Segoe UI",sans-serif;letter-spacing:.02em;background:#07191fe6;color:#fff;padding:11px 14px;border-radius:3px;border:1px solid #ffffff30;box-shadow:none}
+#visit span{pointer-events:none;border-left:2px solid #ecc181}
+#visit button:last-child,#visit button:hover{background:#ebd2a0;color:#102025}
+#basket summary{cursor:pointer;color:#ebd2a0;padding:9px 0}
+body.walking.bag-open #panel{max-height:calc(100dvh - 90px)}
+body.walking #basket .row{margin:5px 0}
+body.walking #basket button{font-size:12px;padding:7px 9px}
+body.walking #basket .say{padding:8px}
+body.walking #basket .line{padding:5px 0}
+body.walking #basket .total{margin:5px 0}
+@media(max-width:920px){
+ body.walking #stage #visit:not(:empty){bottom:108px!important;left:9px!important}
+ #visit button,#visit span{padding:9px;font-size:12px}
+ body.walking #walk-help{bottom:60px;max-width:95%;padding:5px}
+}
+body.walking #hud,body.walking #walk-ui,body.walking #walk-help,body.walking #toast{font-family:"Segoe UI",sans-serif}
+body.walking #hud{top:20px;left:22px;gap:0;border:0;border-radius:0;background:linear-gradient(90deg,#060e14ea,#07131bd9 calc(100% - 20px),#07131b00);box-shadow:none;backdrop-filter:none;padding:0 20px 0 0;border-left:2px solid #f5c779}
+body.walking #hud .brand{display:none}
+body.walking #hud .stat{padding:3px 13px;border-radius:0;border-left:1px solid #ffffff26;min-height:37px}
+body.walking #hud .stat small{color:#efdaa9;letter-spacing:.12em;text-transform:uppercase;font-size:9px}
+body.walking #hud .stat span{color:#fff9ea;font:600 16px/1.3 "Segoe UI",sans-serif;letter-spacing:.06em;text-shadow:0 2px 4px black}
+body.walking #hud button{background:transparent;min-width:34px;padding:4px 7px;color:#fff9ea}
+body.walking #hud svg{width:17px}
+body.walking #walk-ui{bottom:22px;right:22px;gap:0;background:linear-gradient(90deg,transparent,#06121bcd);padding-left:24px}
+body.walking #walk-ui button,body.walking #walk-help{background:transparent;border:0;box-shadow:none;border-radius:0;color:#fff5dd;text-shadow:0 2px 4px #000,0 0 8px #000;backdrop-filter:none;letter-spacing:.04em;font-size:12px}
+body.walking #walk-ui button:hover,body.walking #walk-ui button:focus-visible{background:#fff2}
+body.walking #walk-ui button:last-child{border-bottom:2px solid #efc583;color:#ffdda4}
+body.walking #walk-ui button+button{border-left:1px solid #ffffff38}
+body.walking #walk-help{bottom:22px;left:20px;background:linear-gradient(90deg,#061318b0,transparent)}
+body.walking #stage:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(#03091268,transparent 17%,transparent 74%,#0207119c)}
+body.walking #stage:after{inset:50% auto auto 50%;width:4px;height:4px;border-radius:50%;transform:translate(-50%,-50%);background:#fff9dd;box-shadow:0 0 3px #000,0 0 0 4px #0002;z-index:1}
+body.walking #stage.examining:after,body.walking #stage.examining :is(#labels,#hud,#hover-tip,#toast){display:none}
+body.walking #product-scrim{background:linear-gradient(90deg,transparent 45%,#040b14bb);backdrop-filter:none;cursor:grab;touch-action:none}
+body.walking #product-scrim:active{cursor:grabbing}
+body.walking #shelf-focus.has-product .product-actions{padding:4px 4px 6px}
+body.walking #shelf-focus.has-product .product-hero:after{content:"拖曳旋轉   /   DRAG TO ROTATE";font:500 10px "Segoe UI",sans-serif;letter-spacing:.16em;color:#d4c7af;margin-top:10px}
+body.walking #stage #shelf-focus.has-product{width:min(29vw,370px);left:auto;right:6%;top:50%;transform:translateY(-50%);background:none;border:none;box-shadow:none;text-align:left;padding:0 4px;border-radius:0;overflow:auto;scrollbar-width:thin;color:#fff6df}
+body.walking #shelf-focus.has-product header{border-bottom:1px solid #dfc49277;padding-bottom:13px;color:#edce92}
+body.walking #shelf-focus.has-product header>div{display:flex;align-items:center;gap:12px}
+body.walking #shelf-focus.has-product header b,body.walking #shelf-focus.has-product header small{font:600 12px "Segoe UI",sans-serif;color:#e3c688;text-transform:uppercase;letter-spacing:.19em}
+body.walking #shelf-focus.has-product .product-hero{align-items:start;gap:6px;margin:20px 0}
+body.walking #shelf-focus.has-product .product-hero img{display:none}
+body.walking #shelf-focus.has-product .product-hero b{font:700 clamp(24px,2.45vw,38px)/1.25 Georgia,"Microsoft JhengHei",serif}
+body.walking #shelf-focus.has-product .product-hero small{color:#e6ddd1;font-size:15px}
+body.walking #shelf-focus.has-product .product-hero em{font:500 24px Georgia,serif;letter-spacing:.04em;color:#ffda92;margin-top:12px}
+body.walking #shelf-focus.has-product button{color:#f4e4c7;background:#0a121680;border:1px solid #efd9af75;box-shadow:none;border-radius:2px}
+body.walking #shelf-focus.has-product button.pri{background:#eed5a3;color:#182121}
+body.walking #shelf-focus.has-product button:hover{border-color:white;filter:brightness(1.2)}
+body.walking #shelf-focus:not(.has-product){background:#091216da;border:1px solid #cfb47b80;border-radius:3px}
+body.walking #shelfv{max-width:min(540px,45vw);left:auto;right:18px;bottom:18px;max-height:78vh;border-radius:6px;border-top:3px solid #dbba7e}
+body.walking.bag-open #panel{background:#091419ed;border-radius:4px;border-top:2px solid #e7c384;backdrop-filter:blur(15px)}
+body.walking.bag-open #panel>.cust{background:none;border:0;box-shadow:none}
+body.walking #shelfv{--card:#10191feb;--ink:#fff4dd;--soft:#26353e;--mute:#bac8cc;--line:#ffffff30;--teal:#217162;backdrop-filter:blur(14px);box-shadow:0 18px 52px #0008}
+body.walking #shelfv header{border-bottom:1px solid #dbc79844}
+body.walking #shelfv h2,body.walking #panel h2{color:#f5d091}
+body.walking #shelfv button:not(.egg,.dog,.cell,.face,.stack,.sack,.pour,.unlock),body.walking #panel button{border-radius:3px;box-shadow:none;border:1px solid #ead7ab44}
+body.walking #shelfv .pri,body.walking #panel button.pri{background:#ebd2a0;color:#18222b}
+body.walking #stage:has(#shelfv:not(.hide),#shelf-focus:not(.hide)):after,body.walking.bag-open #stage:after{display:none}
+body.walking #stage #shelf-focus:not(.has-product) .focus-row{margin-top:5px}
+body.walking #stage #shelf-focus:not(.has-product) .focus-item{min-height:32px}
+@media(max-aspect-ratio:21/20){
+ body.walking #stage #shelf-focus.has-product{width:92%;top:auto;bottom:3%;right:4%;transform:none;padding:14px;background:#060d16cc}
+ body.walking #shelf-focus.has-product header{padding:0;border:0}
+ body.walking #shelf-focus.has-product .product-hero{margin:5px 0;gap:1px}
+ body.walking #shelf-focus.has-product .product-hero em{position:absolute;right:16px;top:48px;font-size:18px}
+ body.walking #shelf-focus.has-product .product-hero b{max-width:72%;font-size:20px}
+ body.walking #shelfv{max-width:none;left:8px;right:8px;bottom:8px;max-height:55dvh}
+ body.walking #hud{top:10px;left:10px}
+ body.walking #walk-ui{bottom:12px;right:8px}
+ body.walking #walk-help{bottom:60px}
+}
+
+/* Eye-level controls. Reserve a clean sightline through the middle of the store. */
+body.walking{
+  --glass-night:linear-gradient(125deg,#081d20f2,#0c171ded);
+  --mint:#86ecce;--ink:#e9f6f3;--sub:#accaC7;
+}
+body.walking #stage #hud,body.walking #stage #walk-ui{
+  background:var(--glass-night);box-shadow:0 5px 24px #02090d4a,inset 0 1px #ffffff0c;
+  backdrop-filter:blur(15px);border:1px solid #c0e9f038;border-radius:16px;
+  width:max-content;max-width:calc(100% - 28px);padding:5px;gap:1px;align-items:center
+}
+body.walking #stage #hud{left:18px;top:16px}
+body.walking #hud .stat:has(>svg):not(button){position:relative;padding:2px 14px 2px 39px;gap:0;border:0}
+body.walking #hud .stat:not(button)>svg{position:absolute;top:50%;left:11px;transform:translateY(-50%);width:19px;color:var(--mint)}
+body.walking #stage #hud .stat small{font:500 10px/1.35 system-ui;color:var(--sub);letter-spacing:.04em;text-transform:none}
+body.walking #stage #hud .stat span{font:600 15px/1.45 system-ui;letter-spacing:.015em;color:var(--ink);font-variant-numeric:tabular-nums}
+body.walking #stage #hud #clock{color:var(--mint)}
+body.walking #stage #hud button.stat{border:0;background:#ffffff0b;box-shadow:none;border-radius:10px;margin-left:3px;min-width:37px}
+body.walking #stage #hud button.stat:hover{background:#ffffff23}
+body.walking #stage #walk-ui{left:50%;right:auto;bottom:18px;transform:translateX(-50%);z-index:3}
+body.walking #stage #walk-ui button{
+  border:0;background:none;display:flex;flex:none;align-items:center;border-radius:11px;gap:10px;
+  padding:7px 15px;min-height:48px;color:var(--ink);text-shadow:none;font:600 14px/1.35 system-ui;
+  text-align:left;transition:background .18s ease
+}
+body.walking #stage #walk-ui button:before{display:none}
+body.walking #stage #walk-ui button:hover,body.walking #stage #walk-ui button:focus-visible{background:#fff2}
+body.walking #stage #walk-ui svg{width:21px;height:21px;color:var(--mint)}
+body.walking #stage #walk-ui small{display:block;color:var(--sub);font:500 10px/1.3 system-ui;letter-spacing:.02em}
+body.walking #stage #walk-ui kbd{font:600 10px/17px system-ui;border:1px solid #ffffff3b;border-radius:5px;width:18px;text-align:center;color:#cadfdc}
+body.walking #stage #walk-ui button:last-child{background:#194d47}
+body.walking #stage #walk-ui button:last-child[aria-expanded=true],body.walking #stage #walk-ui button:last-child:hover{background:#21655a}
+body.walking #walk-ui b{color:#0e2c29;background:#8deac9;padding:1px 6px;border-radius:20px;font-size:12px}
+body.walking #stage #visit:not(:empty){bottom:21px!important;left:18px!important}
+body.walking #stage #visit :is(button,span){border-radius:12px;color:#eafdf6;background:#0c1c20e6;border:1px solid #b9f7da57;font:600 13px/1.5 system-ui}
+body.walking #stage #visit button:last-child{background:#95efd0;color:#0e2826}
+body.walking #stage #walk-help{left:20px;top:82px;bottom:auto;background:#081619b8;color:#e1f2eb;font:500 12px system-ui;border-radius:9px;padding:8px 12px}
+body.walking #stage #toast{top:88px;border-radius:11px;border:1px solid #89e9cd59;background:#071b1df2}
+body.walking.bag-open #app #panel{right:16px;bottom:90px;border:1px solid #b7dfdb44;border-radius:18px;max-height:calc(100dvh - 113px);background:var(--glass-night);padding:6px}
+body.walking #app #basket .pri{background:#91ebcb;color:#0b2925}
+body.walking #app #basket button{border-radius:9px}
+body.walking #app #basket .total b,body.walking #app #panel h2{color:var(--mint)}
+body.walking #stage #serve{bottom:90px}
+@media(max-width:1120px){
+  body.walking #stage #visit:not(:empty){bottom:88px!important;left:50%!important;transform:translateX(-50%);white-space:nowrap}
+}
+@media(pointer:coarse),(max-width:630px){body.walking #stage #walk-ui kbd{display:none}}
+@media(max-width:630px){
+  body.walking #stage #hud{top:9px;left:9px;max-width:calc(100% - 18px);padding:3px}
+  body.walking #stage #hud .stat:has(>svg):not(button){padding:2px 6px 2px 24px}
+  body.walking #stage #hud .stat:not(button)>svg{display:block;left:5px;width:14px}
+  body.walking #stage #hud button.stat{min-width:30px}
+  body.walking #stage #hud .stat span{font-size:13px}
+  body.walking #stage #walk-ui{width:calc(100% - 14px);max-width:420px;bottom:9px}
+  body.walking #stage #walk-ui button{gap:4px;padding:5px 4px;font-size:12px;flex:auto}
+  body.walking #stage #walk-ui svg{width:16px;height:16px}
+  body.walking #stage #walk-ui small{font-size:9px}
+  body.walking #stage #walk-help{font-size:10px;top:64px;left:10px}
+  body.walking #stage #visit:not(:empty){bottom:78px!important}
+  body.walking #stage #visit button{font-size:11px}
+  body.walking.bag-open #app #panel{right:2.5%;bottom:80px;max-height:calc(100dvh - 145px)}
+}

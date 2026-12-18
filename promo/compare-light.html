@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Corner 24 · First-person rendering</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(1040px,94%);background:#0b1517;color:#f5f1e5;font:16px system-ui}
+header,nav,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0}
+header b{margin-right:auto;letter-spacing:.1em;color:#f6d393}
+a{color:#a9e5d1}
+button{color:inherit;font:inherit;font-size:14px;background:#203034;border:1px solid #395357;border-radius:6px;padding:8px 14px;cursor:pointer}
+button[aria-pressed=true]{background:#f3d599;color:#102325}
+figure{position:relative;margin:0;aspect-ratio:5/3;overflow:hidden;--split:35%}
+img{width:100%;position:absolute;inset:0}
+#old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+figure:after{content:'';position:absolute;left:var(--split);height:100%;border-left:2px solid white;pointer-events:none}
+span{position:absolute;top:12px;left:12px;font-size:13px;background:#091819dd;padding:6px 10px;border-radius:4px}
+span:last-child{left:auto;right:12px}
+input{accent-color:#edce94;width:100%;cursor:ew-resize}
+footer{font-size:14px;color:#b5c6c5;justify-content:space-between}
+</style>
+<header><b>轉角　CORNER 24</b><a href="walking-light.webp">Walking sample</a> · <a href="pickup.webp">Pickup sample</a> · <a href="../index.html">Play</a></header>
+<nav></nav>
+<figure><img id="current" alt="Updated rendering"><img id="old" alt="Original rendering"><span>Before</span><span>After</span></figure>
+<input aria-label="Compare renders" type="range" value="35">
+<footer>Drag the slider to compare the same camera position.<a href="after1.jpg" id="full">Open updated view</a></footer>
+<script>
+const q=s=>document.querySelector(s);
+['Entrance','Aisles','Checkout','Shoppers','Products','Street'].forEach((title,i)=>{
+  const button=document.createElement('button');
+  button.textContent=title;
+  button.onclick=()=>{
+    for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',b===button);
+    q('#current').src=q('#full').href='after'+i+'.jpg';
+    q('#old').src='before'+i+'.jpg';
+  };
+  q('nav').append(button)
+});
+q('nav').children[1].click();
+q('input').oninput=e=>{
+  q('figure').style.setProperty('--split',e.target.value+'%');
+  q('span:first-of-type').hidden=e.target.value<15;
+  q('span:last-of-type').hidden=e.target.value>85
+};
+</script>

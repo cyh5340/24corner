@@ -1,0 +1,6 @@
+__pycache__/
+# test screenshots, frames and videos stay local; the check scripts are versioned
+promo/*
+!promo/*.py
+!promo/*.cjs
+!promo/*.html
