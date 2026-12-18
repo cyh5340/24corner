@@ -13,7 +13,10 @@ function createServiceCorner(scene,tex,rbox){
     m.position.set(x,y,z);g.add(m);m.receiveShadow=true;return m
   }
   function panel(g,x,y,z,w,h,map,rx=0,ry=0){
-    const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}));
+    // A printed face can be closer to the case than one mobile depth step.
+    const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({
+      map,polygonOffset:true,polygonOffsetUnits:-1
+    }));
     m.position.set(x,y,z);m.rotation.set(rx,ry,0,'YXZ');g.add(m);return m
   }
   function rect(c,x,y,w,h,color,r=0){

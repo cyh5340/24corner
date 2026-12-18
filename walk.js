@@ -2,7 +2,7 @@
 function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,tex,packTex,CATS,resize,interactCanvas,updateHover,noise,gy,selfMenu,state,art,lidArt,rbox}){
   const walkingFov=aspect=>76+12*THREE.MathUtils.smoothstep(1.25-aspect,0,.75);
   let manualFov=null;
-  const camera=new THREE.PerspectiveCamera(76,1,.035,85),body=document.body;
+  const camera=new THREE.PerspectiveCamera(76,1,.10,85),body=document.body;
   const world=new THREE.Group(),details=[],originalFloor=floor.material;
   let tile;
   world.visible=false;scene.add(world);
@@ -98,7 +98,8 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     fx=createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfaces});view.terminal=createTerminal(counter,state,tex,fx,camera,noise);view.hot=createHotCounter(world,stage,fx,tex,state,counter,surfaces);built=true
   }
   // Compile every shader and upload every texture on the first frame, not when each object first turns into view.
-  let warm=false;
+  let warm=false,shadowAge=0;
+  const touch=matchMedia('(pointer:coarse)');
   function warmUp(){
     warm=true;R.compile(scene,camera);
     scene.traverse(o=>{for(const m of [].concat(o.material||[]))for(const v of Object.values(m))if(v?.isTexture)R.initTexture(v)})
@@ -113,6 +114,7 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     }
     view.terminal?.close();fx?.reset();view.hot?.close();counter.oldFood.forEach(m=>m.visible=!on);
     view.active=world.visible=on;
+    shadowAge=Infinity;
 
     details.forEach(o=>o.visible=on);
     store.set(on);
@@ -159,7 +161,9 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
       else if(e.pointerId===drag.id){
         const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
         if(type==='pointermove'&&(drag.moved||Math.hypot(dx,dy)>5)){
-          drag.moved=true;view.terminal.close();view.hot.close();stage.querySelector('#hover-tip').classList.add('hide');
+          drag.moved=true;
+          const p=state().player;if(p)p.conversation=null;
+          view.terminal.close();view.hot.close();stage.querySelector('#hover-tip').classList.add('hide');
           const speed=3.4/Math.max(500,canvas.clientWidth);
           view.yaw=drag.yaw-dx*speed;pitch=THREE.MathUtils.clamp(drag.pitch-dy*speed,-1.35,1.21);
         }
@@ -181,7 +185,23 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     if(dist>.001||escort)manualFov=null;
     view.terminal.tick(dt,p,running,reduced);
     if(view.terminal.active)manualFov=null;
-    if(!escort&&!view.terminal.active)camera.fov+=((manualFov??walkingFov(w/h))-camera.fov)*(reduced?1:1-Math.exp(-dt*9));
+    const conversation=p.conversation;
+    if(conversation){
+      const {w:person,chat}=conversation;
+      if(person.chat!==chat||!person.g.parent||!person.g.visible||p.path.length||p.goal||p.target||shelfFocus||
+        escort||p.state!=='walk'||view.terminal.active||view.hot.active)p.conversation=null;
+      else if(!drag&&running&&!reduced&&chat.left>.36){
+        const dx=x-person.x,dz=z-person.z,turn=Math.atan2(dx,dz)-view.yaw;
+        const blend=1-Math.exp(-dt*6);
+        view.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*blend;
+        const faceY=person.g.userData.faceY??(1.5+gy(person.z,person.x)-(person.sit?.38:0));
+        const angle=Math.atan2(faceY-height,Math.max(.5,Math.hypot(dx,dz)));
+        // Keep eyes in the upper third, clear of subtitles and the touch bar.
+        pitch+=(angle-(w<h?.145:.139)-pitch)*blend
+      }
+    }
+    const framing=p.conversation&&!reduced&&conversation.chat.left>.36?(w<h?54:43):walkingFov(w/h);
+    if(!escort&&!view.terminal.active)camera.fov+=((manualFov??framing)-camera.fov)*(reduced?1:1-Math.exp(-dt*6));
     step+=Math.min(dist,.17);
     if(step-lastStep>.68&&running){lastStep=step;noise(.085,330,.034)}
     height+=(1.55+gy(z,x)-(p.ground?.89:p.sit?.32:0)-height)*Math.min(1,dt*10);
@@ -260,12 +280,24 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     LAMPS.forEach((l,i)=>{l.distance=5.8;l.intensity=.48;l.color.setHex([0xffdfae,0xf1fffd,0xb6e4ff,0xffe2b9,0xc8f4ff][i])});
     store.tick(dt,night);
     if(!warm)warmUp();
-    fx.render(dt,w,h,step);
+    // The sun's projection is independent of head turns. On touch screens,
+    // refresh moving shadows at 20 Hz while the camera still renders every frame.
+    const shadow=sun.shadow,automatic=shadow.autoUpdate;
+    if(touch.matches&&automatic){
+      shadowAge+=dt;
+      shadow.autoUpdate=false;
+      if(shadowAge>=.05){
+        shadow.needsUpdate=true;
+        shadowAge=Number.isFinite(shadowAge)?shadowAge%.05:0;
+      }
+    }
+    try{fx.render(dt,w,h,step)}finally{shadow.autoUpdate=automatic}
     hemi.color.setHex(shade);hemi.groundColor.setHex(ground);hemi.intensity=power;sun.intensity=sunPower;
     LAMPS.forEach((l,i)=>{l.distance=lamps[i][2];l.intensity=lamps[i][0];l.color.setHex(lamps[i][1])})
   }
   function dressShop(){
     tile=new THREE.ShaderMaterial({
+      extensions:{derivatives:true},
       uniforms:{storeLight:{value:surfaces.light}},
       vertexShader:`varying vec3 pos;
         void main(){pos=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
@@ -273,8 +305,10 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
         float rect(vec2 p,vec2 b){return length(max(abs(p)-b,0.));}
         void main(){
           vec2 p=pos.xz, uv=p/.72, edge=abs(fract(uv)-.5);
-          float line=max(edge.x,edge.y);
-          float seam=smoothstep(.491,.499,line);
+          vec2 footprint=max(fwidth(uv),vec2(.001));
+          vec2 width=max(footprint*.5,vec2(.004));
+          vec2 grout=smoothstep(.495-width,.495+width,edge)*min(vec2(1.),.010/footprint);
+          float seam=max(grout.x,grout.y);
           float polish=sin(p.x*15.+cos(p.y*9.))*.4+sin(p.y*31.+p.x*3.)*.35;
           float checker=mod(floor(uv.x)+floor(uv.y),2.);
           vec3 c=mix(vec3(.32,.329,.318),vec3(.342,.35,.339),checker);
@@ -291,11 +325,11 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
           c+=vec3(.024,.091,.126)*exp(-waterline*.86)*(1.+exp(-stripe*6.))*smoothstep(.5,1.,p.x);
           glint*=.94+.075*polish;
           float stone=sin(p.x*7.+sin(p.y*19.))*sin(p.y*8.+sin(p.x*27.));
-          c+=.024*(wear-.5)-.008*stone;
+          c+=.024*(wear-.5)*(1.-smoothstep(.006,.018,max(footprint.x,footprint.y)))-.008*stone;
           c*=.83+texture2D(storeLight,p/16.+.5).rgb*.83;
-          float gloss=1.-smoothstep(.48,.498,line);
+          float gloss=1.-seam;
           glint*=gloss*(1.22+.14*stone);
-          c+=vec3(.027)*smoothstep(.481,.49,line)*(1.-seam);
+          c+=vec3(.027)*4.*seam*(1.-seam);
           c+=vec3(.035,.067,.09)*exp(-abs(p.y+3.65)*1.8);
           c+=vec3(.19,.092,.024)*exp(-length(p-vec2(-4.6,-2.55))*1.6);
           c+=vec3(.09,.058,.02)*exp(-length(p-vec2(-4.,1.))*.7);

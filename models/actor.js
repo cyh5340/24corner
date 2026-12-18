@@ -193,8 +193,8 @@ const makeStoreActor=(()=>{
   // Smile, brow lift, inner brow tension, one-sided hesitation.
   const moods={
     welcome:[.71,.35,0,0],thanks:[1,.18,0,0],total:[.15,-.08,.16,0],
-    glance:[-.15,.86,0,.8],awkward:[.53,.49,0,1],ignore:[-.3,-.23,.36,0],
-    stern:[-.36,-.19,.51,0],alarm:[-.52,-.05,.78,0]
+    glance:[-.29,.96,0,1],awkward:[.82,.65,0,.92],ignore:[-.54,-.23,.58,0],
+    stern:[-.36,-.19,.51,0],refuse:[-.56,-.15,.63,.16],alarm:[-.68,.15,.9,0]
   };
   function addViews(bone,head,id,late){
     const pos=V(),eye=V(),forward=V(),scale=V(),rotation=new T.Quaternion();
@@ -273,6 +273,7 @@ const makeStoreActor=(()=>{
     plane.onBeforeRender=(renderer,scene,camera)=>{
       // Work from the camera-to-actor ray, including off-centre perspective.
       pos.set(0,h*.5-.049,.006).applyMatrix4(bone.matrixWorld);
+      bone.userData.faceY=pos.y;
       eye.setFromMatrixPosition(camera.matrixWorld).sub(pos);
       forward.set(0,0,1).transformDirection(bone.matrixWorld);
       const yaw=Math.atan2(eye.x,eye.z);
@@ -1164,9 +1165,21 @@ const makeStoreActor=(()=>{
         face.tilt=intensity*(kind==='awkward'?.078:kind==='glance'?-.069:kind==='alarm'?-.027:0);
         if(kind==='thanks'||kind==='welcome')bones[2].rotation.x+=nod*.19;
         if(kind==='total')bones[2].rotation.x+=nod*.125;
-        if(kind==='alarm')bones[1].rotation.x-=intensity*.077;
-        if(kind==='ignore')bones[2].rotation.y+=intensity*.81;
-        if(kind==='glance'||kind==='awkward')bones[2].rotation.y-=nod*.207;
+        if(kind==='alarm')bones[1].rotation.x-=intensity*.11;
+        if(kind==='refuse'){
+          bones[2].rotation.y+=Math.sin(elapsed*11)*intensity*.33*(1-T.MathUtils.smoothstep(elapsed,.7,1.35));
+          bones[1].rotation.y+=intensity*.16
+        }
+        if(kind==='ignore'){
+          bones[2].rotation.y+=intensity*.85;
+          bones[1].rotation.y+=intensity*.28;
+          bones[2].rotation.x+=intensity*.09
+        }
+        if(kind==='glance'||kind==='awkward'){
+          bones[2].rotation.y-=nod*.207;
+          bones[1].rotation.x-=intensity*.065;
+          bones[2].rotation.x+=kind==='awkward'?nod*.17:-nod*.09
+        }
       }
       if(owner){
         bones[0].position.x=0;bones[0].rotation.y=0;

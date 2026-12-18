@@ -265,7 +265,8 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
     }
   });
   laminate.wrapS=laminate.wrapT=T.RepeatWrapping;laminate.repeat.set(2,8);laminate.anisotropy=8;
-  const stone=new T.MeshPhongMaterial({map:laminate,bumpMap:laminate,bumpScale:.0011,specular:0x434748,shininess:23});
+  const stone=new T.MeshPhongMaterial({map:laminate,bumpMap:laminate,bumpScale:.0011,specular:0x434748,shininess:23,
+    polygonOffset:true,polygonOffsetUnits:-1});
   mesh(dressings,new T.PlaneGeometry(1.08,4.56),stone,-5,1.071,1.25).rotation.x=-PI/2;
   box(dressings,metal,-4.438,1.037,1.25,.008,.036,4.56);
   box(dressings,black,-4.455,.966,1.25,.022,.033,4.49);
@@ -298,13 +299,14 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
   }
   box(dressings,metal,-6.939,1.983,3.34,.065,.427,1.72);
   mesh(dressings,new T.PlaneGeometry(1.68,.38),poster,-6.902,1.983,3.34).rotation.y=PI/2;
-  const kraft=new T.MeshPhongMaterial({color:0xb99b71,shininess:3});
+  const kraft=new T.MeshPhongMaterial({color:0xb99b71,shininess:3,side:T.DoubleSide});
   const rimPaper=new T.MeshLambertMaterial({color:0xf8edd3});
+  const cupWall=new T.CylinderGeometry(.075,.055,.134,20,1,true);
+  const cupLip=new T.TorusGeometry(.075,.004,5,22);
   for(const z of [2.96,3.24,3.52]){
     for(let j=0;j<11;j++){
-      const r=.075;
-      mesh(dressings,new T.CylinderGeometry(r,r-.02,.134,20),kraft,-6.61,1.026+j*.023,z);
-      mesh(dressings,new T.TorusGeometry(r,.004,5,22),rimPaper,-6.61,1.093+j*.023,z).rotation.x=PI/2
+      mesh(dressings,cupWall,kraft,-6.61,1.026+j*.023,z);
+      mesh(dressings,cupLip,rimPaper,-6.61,1.093+j*.023,z).rotation.x=PI/2
     }
   }
   const panel=tex(512,192,g=>{
@@ -357,6 +359,14 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
   mesh(dressings,new T.PlaneGeometry(20,10),street,-6,3.15,12.96).rotation.y=PI;
   for(const x of [-26,14])mesh(dressings,new T.PlaneGeometry(20,10),homes,x,3.15,12.96).rotation.y=PI;
   mesh(dressings,new T.PlaneGeometry(26,13),homes,12.15,4.15,0).rotation.y=-PI/2;
+  // Close the two sight lines beyond the playable block and carry the paving
+  // right up to the side apartments. Reuse the arcade map at its original scale.
+  mesh(dressings,new T.PlaneGeometry(26,13),homes,-18,4.15,0).rotation.y=PI/2;
+  mesh(dressings,new T.PlaneGeometry(31,10),homes,-3,3.15,-12.9);
+  const apron=new T.PlaneGeometry(30.3,21.8);
+  const uv=apron.attributes.uv;
+  for(let i=0;i<uv.count;i++)uv.setXY(i,(uv.getX(i)*30.3-8.7)/19.6,(uv.getY(i)*21.8-.2)/3.6);
+  mesh(dressings,apron,new T.MeshBasicMaterial({map:paving,color:0x888e95}),-2.85,-.312,-2.1).rotation.x=-PI/2;
   // A textured carriageway with broken reflections in the wet aggregate.
   const asphalt=tex(1024,256,(g,w,h)=>{
     const pixels=g.createImageData(w,h);
@@ -383,7 +393,8 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
         gl_FragColor=vec4(c,1.);
       }`
   });
-  mesh(dressings,new T.PlaneGeometry(19.6,3.69),wet,.5,-.2973,10.65).rotation.x=-PI/2;
+  replace(counter.road,'visible',false);
+  mesh(dressings,new T.PlaneGeometry(30.3,4.2),wet,-2.85,-.298,10.9).rotation.x=-PI/2;
   const porch=new T.PointLight(0xffdfb8,1.12,4,1.4);porch.position.set(4.05,2.09,6.58);dressings.add(porch);
   const light=new T.PointLight(0xa3e1ff,.54,4.4,1.6);light.position.set(3.3,1.95,-3.28);dressings.add(light);
   const till=new T.PointLight(0xffb772,.68,5,1.7);till.position.set(-4.7,2.45,.98);dressings.add(till);
@@ -712,6 +723,7 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
     if(rig.actor){
       rig.shadow.position.y=.007;rig.shadow.scale.set(.68,.71,1);
       rig.actor.pose(rig,time,g);
+      g.userData.faceY=rig.actor.neck.userData.faceY;
       if(rig.smoke)rig.smoke.forEach((p,i)=>{
         const u=(time*.34+i/7)%1;
         const drift=Math.sin(6.283*u+time*.92);

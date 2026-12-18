@@ -363,6 +363,7 @@ body.challenge-mode #panel>.store:nth-child(3),body.challenge-mode #panel>.store
     <div class="location"><i></i> 台北街角 <span>TAIPEI · TW</span></div>
     <canvas id="magnifier" aria-hidden="true"></canvas>
     <div id="labels"></div>
+    <div id="walk-dialogue" role="status" aria-atomic="true" hidden><b></b><span></span><small></small></div>
     <header id="hud">
       <div class="brand"><b>轉角</b><span>CORNER 24</span></div>
       <div class="stat" id="clock-stat"><small>時間 Time</small><span id="clock">07:00</span></div>
@@ -471,7 +472,8 @@ const celMat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms
   world:{value:new THREE.Matrix4()},styleId:{value:0},seconds:{value:0},dusk:{value:0},grid:{value:new THREE.Vector2()}
 },vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
 fragmentShader:`
-uniform sampler2D tColor,tDepth;
+uniform sampler2D tColor;
+uniform highp sampler2D tDepth;
 uniform mat4 world;
 uniform vec2 texel,grid;
 uniform float styleId,seconds,dusk;
@@ -613,7 +615,8 @@ const glass=new THREE.MeshStandardMaterial({color:'#cfeefa',transparent:true,opa
 /* ---------- block, street, store shell ---------- */
 /* the store sits a step up from the arcade (騎樓), like most Taipei shops */
 const STEP=.3;function gy(z,x=5){return x<3.8||x>6.2?(z<5.2?0:-STEP):z<5.9?0:z<6.25?-STEP/2:-STEP}
-B(19.6,.5,18.2,'#d6d0c2',.5,-.5-STEP,3.4).receiveShadow=true;B(14.8,STEP,10.4,'#cfc9bb',.25,-STEP,0);
+// Keep the foundation below the pavement and the finished tile to avoid depth ties.
+B(19.6,.48,18.2,'#d6d0c2',.5,-.5-STEP,3.4).receiveShadow=true;B(14.8,STEP-.012,10.4,'#cfc9bb',.25,-STEP,0);
 const ft=tex(128,128,(g,w)=>{g.fillStyle='#f6f3ec';g.fillRect(0,0,w,w);g.fillStyle='#e7e2d6';g.fillRect(0,0,64,64);g.fillRect(64,64,64,64)});
 ft.wrapS=ft.wrapT=THREE.RepeatWrapping;ft.repeat.set(7.25,5);
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(14.5,10),new THREE.MeshStandardMaterial({map:ft,roughness:.55}));floor.rotation.x=-Math.PI/2;floor.position.set(.25,.001,0);floor.receiveShadow=true;scene.add(floor);
@@ -1141,14 +1144,25 @@ function advanceWalker(w,t,s,near){
   w.face=Math.atan2(x-w.x,z-w.z);w.x=x;w.z=z;w.moving=true;
   return s
 }
+let speechOrder=0;
 class Walker{
   constructor(p,x,z){Object.assign(this,p);this.x=x;this.z=z;this.ax=x;this.path=[];this.face=this.rot=0;this.ph=Math.random()*6;this.speed=2;this.moving=false;this.sayText='';this.sayT=0;this._k=null;
     this.g.position.set(x,0,z);scene.add(this.g);this.el=document.createElement('div');this.el.className='bub hide';labels.appendChild(this.el)}
   step(dt){this.moving=false;let s=this.speed*dt;
     this.g.userData.reach=0;
+    const chat=this.chat;
+    if(chat){
+      if(chat.visitor!==player||!this.g.visible)this.chat=null;
+      else{
+        chat.left-=dt;
+        if(chat.reply&&chat.left<=2.85){chat.reply();chat.reply=null}
+        if(chat.left<=0||(!chat.reply&&Math.hypot(player.x-this.x,player.z-this.z)>2.6))this.chat=null;
+        else if(!chat.staff){s=0;this.pace=0}
+      }
+    }
     if(this!==player&&document.body.classList.contains('walking')){
       const target=this.path[0],d=target?Math.hypot(target.x-this.x,target.z-this.z):0;
-      const pace=target?Math.min(1,this.path.length>1?1:.28+1.6*d):0;
+      const pace=target&&s>0?Math.min(1,this.path.length>1?1:.28+1.6*d):0;
       this.pace=(this.pace||0)+(pace-(this.pace||0))*(1-Math.exp(-10*dt));
       s*=this.pace*Math.min(1,(1.30+.23*(this.speed-1.8))/this.speed)
     }
@@ -1161,7 +1175,7 @@ class Walker{
     if(reaction){
       reaction.left-=dt;
       if(reaction.left<=0)delete this.g.userData.reaction;
-      else if(player&&this!==player&&!this.moving&&!this.sit&&mode==='cust'&&reaction.kind!=='ignore'){
+      else if(player&&this!==player&&!this.moving&&!this.sit&&mode==='cust'&&(reaction.kind!=='ignore'||this.chat)){
         const dx=player.x-this.x,dz=player.z-this.z;
         if(dx*dx+dz*dz<8)facing=Math.atan2(dx,dz)
       }
@@ -1179,7 +1193,7 @@ class Walker{
     if(current?.kind==='alarm'&&current.left>0&&kind!=='alarm')return;
     this.g.userData.reaction={kind,left:d,duration:d}
   }
-  say(t,d=2,en){if(!t)delete this.g.userData.reaction;this.sayText=t;this.sayEn=t?en||EN[t]||'':'';this.sayT=d}
+  say(t,d=2,en,direct=false){this.directSpeech=direct;this.speechOrder=++speechOrder;if(!t)delete this.g.userData.reaction;this.sayText=t;this.sayEn=t?en||EN[t]||'':'';this.sayT=d}
 }
 const LANE=2.5,QS=[v(-4,1.2),v(-4,2.2),v(-3.3,3.1),v(-2.3,3.6),v(-1.2,3.9),v(-.1,4.1)];
 function route(f,t){const p=[];
@@ -1269,6 +1283,7 @@ class Cust extends Walker{
     else{PARKED[this.pk]=0;this.dead=true}}
   rideOut(){this.state='ride-out';this.helmet.visible=true;if(this.coat&&raining)this.coat.visible=true;this.sp=this.exitX>0?[v(this.sc.position.x,11.2),v(14,11.2)]:[v(this.sc.position.x,9.3),v(-14,9.6)];SFX.vroom()}
   update(dt){if(this.sc&&(this.state==='ride-in'||this.state==='ride-out')){this.ride(dt);return}this.step(dt);
+    if(this.chat)return;
     if(!this.chimed&&this.z<5.4){this.chimed=true;SFX.chime();if(!clerk.job)clerk.say('歡迎光臨！',1.6);
       if(customers.some(c=>c.hanging&&!c.quiet)&&Math.random()<.25)this.say('門口那群好吵…',1.6);
       if(this.helmet&&this.helmet.visible){if(Math.random()<.35&&!clerk.job){clerk.say('不好意思，請脫一下安全帽喔',2.2);this.say('喔喔，好',1.6);this.helmet.visible=false}else if(Math.random()<.5)this.say(pick(['（懶得脫安全帽）','買個東西就走']),1.8)}
@@ -1830,18 +1845,36 @@ function goTo(x,z,fn,w){
   player.goal={fn,w};
   player.path=path;
 }
-function goTalk(w){if(player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}if(smokers.includes(w))w.t=Math.max(w.t,20);goTo(w.x,w.z,()=>talkTo(w),w)}
+function goTalk(w){
+  if(player.state!=='walk'){toast('先忙完手上的事 · Finish what you are doing');return}
+  if(!w.g.visible||w.dead||w.chat?.reply||w.state==='ride-in'||w.state==='ride-out')return;
+  if(smokers.includes(w))w.t=Math.max(w.t,20);
+  if(Math.hypot(player.x-w.x,player.z-w.z)<1.25){
+    finishBrowsing();player.path=[];talkTo(w);return
+  }
+  goTo(w.x,w.z,()=>talkTo(w),w)
+}
 function askCheckout(){const el=$('#shelfv');player.face=-Math.PI/2;clerk.react('welcome',2);clerk.say('要結帳嗎？',1.6,'Ready to check out?');
   el.innerHTML=`<header><h2>櫃台<small>Counter</small></h2><button data-x="1">✕ 離開</button></header><div class="say">店員：「要結帳嗎？」<small>Ready to check out?</small></div><div class="row"><button class="pri" style="flex:1" data-ck="1">結帳 Check out</button><button data-x="1">還沒 Not yet</button></div>`;el.classList.remove('hide')}
 function talkTo(w){if(player.arrested)return;if(smokers.includes(w)&&!player.lighter){const i=player.owned.findIndex(o=>o.st==='cig');if(i>=0){askFire(w,i);return}}const n=w.talked=(w.talked||0)+1;talks++;player.face=Math.atan2(w.x-player.x,w.z-player.z);const hi=pick(HI);player.say(hi[0],1.4,hi[1]);
-  const cop=['（報警了）','(Called the police)'],r=w===clerk||w===mate?(n<4?pick(PRO):n<6?['不好意思，後面還有客人喔','Sorry, other customers are waiting.']:n<7?['再這樣我要報警了喔','Keep this up and I’ll call the police.']:cop)
-    :n<3?pick(AWK):n<4?AWK[2]:cop; // ponytail: per-person count, 3rd talk = ignored, 4th = police
+  const policeReply=['請離我遠一點，我已經報警了。','Stay away from me. I’ve called the police.'];
+  const r=w===clerk||w===mate?(n<4?pick(PRO):n<6?['不好意思，後面還有客人喔','Sorry, other customers are waiting.']:n<7?['再這樣我要報警了喔','Keep this up and I’ll call the police.']:policeReply)
+    :n===1?pick([AWK[0],AWK[1]]):n===2?['不好意思，我不想聊天。','Sorry, I don’t want to talk.']:n===3?AWK[2]:policeReply;
   const staff=w===clerk||w===mate,visitor=player;
-  const expression=r===cop?'alarm':staff?(n<4?'welcome':'stern'):r===AWK[2]?'ignore':r===AWK[1]?'awkward':'glance';
-  w.react('glance',1);
-  setTimeout(()=>{if(player!==visitor||!running||!w.g.parent)return;
-    w.react(expression,2.7);w.say(r[0],2.4,r[1]);if(r===cop&&!w.cop){w.cop=1;SFX.bad();toast('有人報警了… · Someone called the police');callCops('talk',w)}
-    else if(talks===8&&w!==clerk&&w!==mate){clerk.react('stern');clerk.say('不好意思，請不要打擾其他客人喔',2.4,'Please don’t bother the other customers.')}},700)}
+  const expression=r===policeReply?'alarm':staff?(n<4?'welcome':'stern'):n===2?'refuse':r===AWK[2]?'ignore':r===AWK[1]?'awkward':'glance';
+  w.react('glance',1.15);
+  // Use simulation time so pausing cannot swallow a reply or police call.
+  const chat=w.chat={visitor,staff,left:3.55};
+  visitor.conversation={w,chat};
+  chat.reply=()=>{if(player!==visitor||!w.g.parent)return;
+    w.react(expression,2.7);w.say(r[0],2.4,r[1],true);
+    if(r===policeReply&&!w.cop){
+      w.cop=1;SFX.bad();
+      if(!walkView.active)toast('有人報警了… · Someone called the police');
+      callCops('talk',w)
+    }
+    else if(talks===8&&w!==clerk&&w!==mate){clerk.react('stern');clerk.say('不好意思，請不要打擾其他客人喔',2.4,'Please don’t bother the other customers.')}}
+}
 canvas.addEventListener('pointermove',e=>{if(!orbitDrag){const c=hitAt(e);canvas.style.cursor=c||ray.intersectObjects(endcapMeshes.filter(m=>m.visible)).length?'pointer':'default'}});
 
 /* ---------- sound ---------- */
@@ -2392,7 +2425,20 @@ function keyWalk(p){if(shelfFocus?.mesh)return;const u=(KEYS.arrowup||KEYS.w?1:0
   p.path=[t];p.target=null;p.goal=null;mark.visible=false;$('#shelfv').classList.add('hide')}
 function updPlayer(dt){const p=player;keyWalk(p);p.step(dt);if(p.basket.length&&p.z>5.5&&p.state==='walk'&&!clerk.job&&!p.arrested&&!cop){clerk.job={chase:1,phase:'out'};clerk.path=OUT.slice();clerk.say('欸！還沒結帳喔！',2,'Hey! You haven’t paid!');SFX.bad();bump()}if(!p.path.length)mark.visible=false;
   if(p.z<4.85)p.entered=true;
-  if(p.goal&&p.goal.w&&Math.hypot(p.goal.w.x-p.x,p.goal.w.z-p.z)<1.2)p.path=[];
+  if(p.goal?.w){
+    const goal=p.goal,w=goal.w;
+    if(w.dead||!w.g.visible||!w.g.parent||w.state==='ride-out'){p.goal=null;p.path=[]}
+    else if(Math.hypot(w.x-p.x,w.z-p.z)<1.2)p.path=[];
+    else if(w!==clerk&&w!==mate){
+      goal.repath=(goal.repath||0)-dt;
+      const end=p.path.at(-1);
+      if(!end||goal.repath<=0&&Math.hypot(end.x-w.x,end.z-w.z)>.65){
+        goal.repath=.4;
+        p.path=navTo(w.x,w.z);
+        if(!p.path.length)p.goal=null
+      }
+    }
+  }
   if(!p.path.length&&p.goal&&p.state==='walk'){const f=p.goal.fn;p.goal=null;f()}
   if(!p.path.length){if(p.target&&p.state==='walk'){p.face=Math.atan2(p.look.x-p.x,p.look.z-p.z);const target=p.target;p.target=null;if(target.kiosk||target.self)openSpot(target);else if(target.cat){if(target.mesh){if(!target.mesh.visible)toast('這裡賣完了 · Sold out here');else if(inFrontOfProduct(target.cat,target.mesh))showProduct(target.cat,target.mesh);else toast('無法走到商品前 · Cannot reach this product')}else focusShelf(target.cat,null,target.cap)}else focusShelf(target)}
     
@@ -2589,14 +2635,45 @@ function ambient(dt){
     w.step(dt);const puff=Math.sin(performance.now()/900+w.x)>.6;w.arms[1].rotation.x=puff?-2.5:-.7;
     w.puffs.forEach(m=>{m.visible=w.g.visible&&!walkView.active;m.u=(m.u+dt*.35)%1;const hx=w.x+Math.sin(w.rot)*.15;m.position.set(hx+m.u*.3,1.55-STEP+m.u*1.1,w.z+Math.cos(w.rot)*.15);m.scale.setScalar(1+m.u*3);m.material.opacity=.45*(1-m.u)})})}
 const pv=new THREE.Vector3();
-function bubbles(){for(const w of[clerk,mate,...customers,...(courier?[courier]:[]),...(player?[player]:[]),...(cop?[cop]:[]),...smokers.filter(s=>s.g.visible)]){const showPat=w.state==='queue'&&w!==player,txt=w.sayText;
+const dialogue=$('#walk-dialogue');
+let dialogueKey='';
+function showDialogue(w){
+  if(!w){
+    if(dialogueKey){dialogue.hidden=true;dialogueKey=''}
+    return
+  }
+  if(dialogueKey===w.speechOrder)return;
+  dialogueKey=w.speechOrder;
+  const who=w===player?'自己 · You':w===cop?'警察 · Police':w===clerk||w===mate?'店員 · Clerk':
+    w===courier?'外送員 · Courier':smokers.includes(w)?'路人 · Passerby':'客人 · Customer';
+  dialogue.children[0].textContent=who;
+  dialogue.children[1].textContent=w.sayText;
+  dialogue.children[2].textContent=w.sayEn||'';
+  dialogue.hidden=false
+}
+function bubbles(){
+  const fp=walkView.active;
+  let speaker=null,best=-Infinity;
+  for(const w of [clerk,mate,...customers,...(courier?[courier]:[]),...(player?[player]:[]),...(cop?[cop]:[]),...smokers.filter(s=>s.g.visible)]){
+    if(fp&&w.sayText&&(w===player||w.g.visible)){
+      const dist=Math.hypot(w.x-player.x,w.z-player.z);
+      pv.set(w.x,1.45,w.z).project(walkView.camera);
+      const direct=w.directSpeech||w===player||w===cop;
+      if(dist<=5&&(direct||dist<1.6||pv.z>0&&pv.z<1&&Math.abs(pv.x)<1.1)){
+        const rank=(direct?100:0)+(w===cop?200:0)+(direct?w.speechOrder*.001:-dist);
+        if(rank>best){best=rank;speaker=w}
+      }
+    }
+    const showPat=w.state==='queue'&&w!==player,txt=fp?'':w.sayText;
   if(!txt&&alertOf(w)){if(w._k!=='!'){w._k='!';w.el.className='bub bang';w.el.textContent='!'}}else{
   if(!txt&&!showPat){if(w._k!==''){w._k='';w.el.className='bub hide'}continue}
   const p=showPat?Math.max(0,Math.round(w.pat*20)):-1,en=txt&&w.sayEn||'',k=txt+'|'+p+en;
   if(k!==w._k){w._k=k;w.el.className='bub'+(txt.length>9?' talk':'')+(showPat&&w.pat<.35?' low':'');w.el.innerHTML=(txt?`<span>${txt}</span>${en?`<small class="en">${en}</small>`:''}`:'')+(showPat?`<div class="pat"><i style="width:${p*5}%"></i></div>`:'')}}
   pv.set(w.x,2.05,w.z).project(walkView.active?walkView.camera:cam);
   w.el.style.visibility=walkView.active&&(w===player||pv.z>1||pv.z<0||Math.hypot(w.x-player.x,w.z-player.z)>5)?'hidden':'';
-  w.el.style.transform=`translate(${(pv.x+1)/2*W}px,${(1-pv.y)/2*H}px) translate(-50%,-100%)`}}
+  w.el.style.transform=`translate(${(pv.x+1)/2*W}px,${(1-pv.y)/2*H}px) translate(-50%,-100%)`}
+  showDialogue(speaker)
+}
 function reset(sh){
   resetDogOut();
   clearInterval(pourT);pourT=0;spot=null;
@@ -2755,7 +2832,7 @@ function applyArt(){
 $('#ocard .sub').after(stylePicker());$('#view-controls').append(stylePicker());
 applyArt();
 
-const walkView=createWalkView({counter:{screens,IBON,enter:()=>goTo(5.36,3.42,()=>{}),pJoinQ,leaveVisit,standFloor,doorL,doorR,walk,oldFood,dryCup,waterDone,SELF:{...SELF,water:{spot:wsp('water'),n:'熱水器'}},EGGS,EGG_N,ODEN,DOGS,ODCAP,SACK_CAP,bagged,toast,spotAct,goSpot},scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,tex,packTex,CATS,resize,interactCanvas,updateHover,noise,gy,selfMenu,art,lidArt,rbox,
+const walkView=createWalkView({counter:{screens,IBON,enter:()=>goTo(5.36,3.42,()=>{}),pJoinQ,leaveVisit,standFloor,doorL,doorR,walk,road,oldFood,dryCup,waterDone,SELF:{...SELF,water:{spot:wsp('water'),n:'熱水器'}},EGGS,EGG_N,ODEN,DOGS,ODCAP,SACK_CAP,bagged,toast,spotAct,goSpot},scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,tex,packTex,CATS,resize,interactCanvas,updateHover,noise,gy,selfMenu,art,lidArt,rbox,
   state:()=>({player,cop,running,mode,night,pco,shelfFocus,paid:receipts.length>0,reduced:reducedMotion.matches})});
 /* ---------- loop ---------- */
 let last=performance.now(),lastVer=-1,slow=0,door=0;

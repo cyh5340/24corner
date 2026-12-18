@@ -4,9 +4,11 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
   const rt=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1)});
   const pass=new T.Scene(),screen=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const uniforms={inv:{value:new T.Matrix4()},vp:{value:new T.Matrix4()},eye:{value:camera.position},image:{value:rt.texture},depth:{value:rt.depthTexture},px:{value:new T.Vector2()},focus:{value:0},night:{value:0}};
+  uniforms.clipRange={value:new T.Vector2(camera.near,camera.far)};
+  uniforms.depthUnit={value:0};
   pass.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
     vertexShader:`varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-    fragmentShader:`uniform mat4 inv,vp;uniform vec3 eye;uniform sampler2D image,depth;uniform vec2 px;uniform float focus,night;varying vec2 uv0;
+    fragmentShader:`uniform mat4 inv,vp;uniform vec3 eye;uniform sampler2D image;uniform highp sampler2D depth;uniform vec2 px,clipRange;uniform float focus,night,depthUnit;varying vec2 uv0;
     // Coordinates are in metres. The spill follows the fixtures when the camera turns.
     vec3 fixtureLight(vec3 p,vec3 c,float l){
       vec2 q=p.xz;
@@ -29,10 +31,12 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
       vec3 light=mix(street,shop,store);
       return c*mix(light,vec3(1.),smoothstep(.66,.96,l));
     }
-    float distanceAt(vec2 p){return .035/(1.-texture2D(depth,p).r*(1.-.035/85.));}
+    float distanceAt(vec2 p){return clipRange.x/(1.-texture2D(depth,p).r*(1.-clipRange.x/clipRange.y));}
     void main(){
       vec2 uv=uv0;vec3 c=texture2D(image,uv).rgb;
       float z=distanceAt(uv),ao=0.;
+      // One depth code spans increasingly large distances on oblique, distant surfaces.
+      float uncertainty=z*z*depthUnit/clipRange.x;
       // Blend only across high-contrast subpixel edges, leaving label interiors sharp.
       vec3 lum=vec3(.2126,.7152,.0722);
       vec3 a0=texture2D(image,uv-px*.5).rgb,a1=texture2D(image,uv+px*.5).rgb;
@@ -48,7 +52,7 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
         float dz=z-distanceAt(uv+tap);
         // Reject flat slopes with the opposite sample rather than shading all oblique faces.
         float other=z-distanceAt(uv-tap);
-        ao+=smoothstep(.007,.064,dz)*smoothstep(.003,.03,dz+other)*(1.-smoothstep(.09,.38,dz));
+        ao+=smoothstep(.007,.064,dz-uncertainty)*smoothstep(.003,.03,dz+other-2.*uncertainty)*(1.-smoothstep(.09,.38,dz));
         vec3 s=texture2D(image,uv+d*22.).rgb;
         glow+=s*smoothstep(.785,1.,dot(s,lum));
         if(focus>.001)blur+=texture2D(image,uv+d*(2.+focus*12.)).rgb;
@@ -59,7 +63,10 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
       vec4 surface=inv*vec4(uv*2.-1.,texture2D(depth,uv).x*2.-1.,1.);
       vec3 p=surface.xyz/surface.w;
       c=fixtureLight(p,c,dot(c,lum));
-      if(abs(p.y-.001)<.005 && abs(p.z)<5. && abs(p.x-.25)<7.25 && eye.y>.1){
+      float tileError=abs(p.y-.001);
+      float tileWeight=1.-smoothstep(.004,.009,tileError+uncertainty*eye.y/z);
+      if(tileWeight>0. && abs(p.z)<5. && abs(p.x-.25)<7.25 && eye.y>.1){
+        p=eye+(p-eye)*((eye.y-.001)/(eye.y-p.y));
         vec3 ray=normalize(p-eye);ray.y=-ray.y;
         float t=.06;
         for(int j=0;j<20;j++){
@@ -67,12 +74,12 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
           vec2 hit=q.xy/q.w*.5+.5;
           if(q.w<=0.||any(greaterThan(abs(hit-.5),vec2(.5))))break;
           float diff=q.w-distanceAt(hit);
-          if(diff>.001&&diff<.14+.18*t){
+          if(diff>.001+q.w*q.w*depthUnit/clipRange.x&&diff<.14+.18*t){
             vec2 delta=px*vec2(1.6,4.)*(.5+t);
             vec3 color=(texture2D(image,hit).rgb*2.+texture2D(image,hit+delta).rgb+
                         texture2D(image,hit-delta).rgb)*.25;
             float fade=smoothstep(0.,.07,min(min(hit.x,1.-hit.x),min(hit.y,1.-hit.y)));
-            c=mix(c,color,fade*(.18+.34*pow(1.-ray.y,3.))*exp(-.14*t));
+            c=mix(c,color,tileWeight*fade*(.18+.34*pow(1.-ray.y,3.))*exp(-.14*t));
             break;
           }
           t=t*1.16+.052;
@@ -89,8 +96,7 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
       c=min(c,vec3(.76))+.24*(1.-exp(-bright*4.25));
       vec2 u=uv-.5;c*=1.-smoothstep(.045,.52,dot(u,u))*(.245+.055*night);
       c*=1.-focus*.57;
-      float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
-      gl_FragColor=vec4(max(c,vec3(.014,.021,.029))+(grain-.5)*.016,1.);
+      gl_FragColor=vec4(max(c,vec3(.014,.021,.029)),1.);
     }`
   })));
   const arms=new T.Scene(),lens=new T.PerspectiveCamera(43,1,.03,16);
@@ -479,7 +485,12 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     if(hideSource)lifted.visible=false;
     const onTray=mode==='serve'&&elapsed<.245&&!current.visible;
     if(onTray)current.visible=true;
-    R.setRenderTarget(rt);R.render(scene,camera);R.setRenderTarget(null);R.render(pass,screen);
+    R.setRenderTarget(rt);
+    if(!uniforms.depthUnit.value){
+      const gl=R.getContext(),bits=gl.getParameter(gl.DEPTH_BITS)||16;
+      uniforms.depthUnit.value=1/(2**Math.min(bits,24)-1);
+    }
+    R.render(scene,camera);R.setRenderTarget(null);R.render(pass,screen);
     if(hideSource)lifted.visible=true;
     if(p.arrested)return;
     if(onTray)current.visible=false;
