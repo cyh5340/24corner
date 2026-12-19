@@ -59,6 +59,8 @@ body.walking.bag-open #panel{background:#091419ed;border-radius:4px;border-top:2
 body.walking.bag-open #panel>.cust{background:none;border:0;box-shadow:none}
 body.walking #shelfv{--card:#10191feb;--ink:#fff4dd;--soft:#26353e;--mute:#bac8cc;--line:#ffffff30;--teal:#217162;backdrop-filter:blur(14px);box-shadow:0 18px 52px #0008}
 body.walking #shelfv header{border-bottom:1px solid #dbc79844}
+body.walking #shelfv .say{background:#20363a;color:#fff4dd}
+body.walking #shelfv .say small{color:#bcded6}
 body.walking #shelfv h2,body.walking #panel h2{color:#f5d091}
 body.walking #shelfv button:not(.egg,.dog,.cell,.face,.stack,.sack,.pour,.unlock),body.walking #panel button{border-radius:3px;box-shadow:none;border:1px solid #ead7ab44}
 body.walking #shelfv .pri,body.walking #panel button.pri{background:#ebd2a0;color:#18222b}

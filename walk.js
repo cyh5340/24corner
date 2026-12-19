@@ -3,14 +3,15 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
   const walkingFov=aspect=>76+12*THREE.MathUtils.smoothstep(1.25-aspect,0,.75);
   let manualFov=null;
   const camera=new THREE.PerspectiveCamera(76,1,.10,85),body=document.body;
-  const world=new THREE.Group(),details=[],originalFloor=floor.material;
+  const world=new THREE.Group(),originalFloor=floor.material;
+  camera.layers.enable(SHOP_EYE);
   let tile;
   world.visible=false;scene.add(world);
   stage.insertAdjacentHTML('beforeend','<div id="walk-ui"><button>第一人稱 · First person</button><button>自己 · Me</button><button>購物籃 · Basket</button></div><div id="walk-help"></div>');
   const [toggle,me,bag]=stage.querySelectorAll('#walk-ui button'),help=stage.querySelector('#walk-help');
   let built=false,drag=null,step=0,lastStep=0,x=0,z=0,height=1.55,pitch=-.08,hint,wasPaying=false;
   let fx,store,surfaces;
-  const view={active:false,camera,yaw:0,set,prepare,render,flip:()=>fx?.flip(),gesture:(it,action)=>{if(view.active)fx.gesture(it,action)}};
+  const view={active:false,ready:false,camera,yaw:0,set,prepare,render,preview,overhead,flip:()=>fx?.flip(),gesture:(it,action)=>{if(view.active)fx.gesture(it,action)}};
   const hotButton=document.createElement('button');
   hotButton.textContent='熱食 · Hot food';hotButton.id='find-hot';bag.before(hotButton);
   // Action names remain visible in Chinese. Keyboard hints disappear on touchscreens.
@@ -76,26 +77,110 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     if(k==='bag')bag.click();
     else {counter[k]();freeLook=false}
   };
-  // The cast meshes and skeleton load only when first person is chosen. Resolve once every
-  // texture has arrived, so the first frame never shows placeholder hands or heads.
+  // First person loads only when chosen. A loading card appears at once and
+  // names each step; the bar follows the bytes of the scripts, then the textures.
+  const loading=document.createElement('div');loading.id='fp-loading';loading.hidden=true;
+  loading.innerHTML='<div class="fp-card" role="status"><i class="fp-spin"></i><b></b><small></small><div class="fp-bar"><span></span></div><em></em></div>';
+  body.append(loading);
+  const [stepZh,stepEn,fill,percent]=['b','small','.fp-bar span','em'].map(s=>loading.querySelector(s));
+  let shown=0;
+  function progress(p,zh,en){
+    if(zh){stepZh.textContent=zh;stepEn.textContent=en}
+    shown=Math.max(shown,Math.min(1,p));fill.style.width=(shown*100).toFixed(1)+'%';percent.textContent=Math.round(shown*100)+'%'
+  }
+  const frame=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+  // XHR progress counts transferred (compressed) bytes against Content-Length, so the
+  // fraction stays right on GitHub Pages' gzip. Scripts run in order once all arrive.
+  function download(src,bytes){
+    return new Promise((ok,fail)=>{
+      const x=new XMLHttpRequest();x.open('GET',src);
+      x.onprogress=e=>{
+        bytes.set(src,[e.loaded,e.lengthComputable?e.total:e.loaded]);
+        let got=0,all=0;for(const [a,b] of bytes.values()){got+=a;all+=b}
+        progress(.55*got/all)
+      };
+      x.onload=()=>x.status<300?ok(x.responseText):fail(Error(src+' '+x.status));
+      x.onerror=()=>fail(Error(src));x.send()
+    })
+  }
   let preparing,texturesBusy=false,texturesDone=null;
   THREE.DefaultLoadingManager.onStart=()=>texturesBusy=true;
+  THREE.DefaultLoadingManager.onProgress=(url,done,total)=>{if(!view.ready&&shown>=.6)progress(.6+.34*done/total)};
   THREE.DefaultLoadingManager.onLoad=()=>{texturesBusy=false;texturesDone?.()};
   function prepare(){
-    return preparing??=new Promise((ok,fail)=>{
-      const files=['models/cast.js','models/motion.js','models/actor.js'];
-      for(const src of files){
-        const s=document.createElement('script');s.src=src;s.async=false;s.onerror=fail;
-        if(src===files.at(-1))s.onload=ok;
-        document.head.append(s)
-      }
-    }).then(()=>{if(!built)build();if(texturesBusy)return new Promise(ok=>texturesDone=ok)})
-      .catch(e=>{preparing=null;throw e})
+    return preparing??=(async()=>{
+      shown=0;progress(0,'下載人物與商品','Downloading people and products');loading.hidden=false;
+      const bytes=new Map(),code=await Promise.all(['models/cast.js','models/motion.js','models/actor.js'].map(src=>download(src,bytes)));
+      for(const text of code){const s=document.createElement('script');s.textContent=text;document.head.append(s)}
+      progress(.56,'擺設商店','Setting up the shop');await frame();
+      if(!built)build();
+      progress(.6,'載入貼圖','Loading textures');
+      if(texturesBusy)await new Promise(ok=>texturesDone=ok);
+      progress(.9,'準備畫面','Preparing the view');await frame();
+      // Start every shader against the final materials, lights and reflections, then
+      // put the overhead scene back while the GPU builds them in parallel.
+      shopReflections(R,scene);const reflections=scene.environment;
+      store.set(true);world.visible=true;floor.material=tile;
+      const programs=issueShaders(),maps=new Set();
+      scene.traverse(o=>{for(const m of [].concat(o.material||[]))for(const v of Object.values(m))if(v?.isTexture)maps.add(v)});
+      store.set(false);world.visible=false;floor.material=originalFloor;scene.environment=null;
+      await shadersBuilt(programs,f=>progress(.9+.08*f));
+      // Upload textures in slices of ~25 ms so the card keeps moving.
+      let slice=performance.now();
+      for(const map of maps){R.initTexture(map);if(performance.now()-slice>25){await frame();slice=performance.now()}}
+      scene.environment=reflections;store.set(true);world.visible=true;floor.material=tile;
+      R.compile(scene,camera);fx.compile(R.compile.bind(R));floor.material=originalFloor;
+      counter.oldFood.forEach(m=>m.visible=false);warm=true;
+      progress(1);view.ready=true;loading.hidden=true
+    })().catch(e=>{preparing=null;loading.hidden=true;throw e})
+  }
+  // three r149 reads a program's uniforms straight after linking it, which waits for
+  // that one shader, so 96 programs compile one after another (~15 s on Direct3D).
+  // With KHR_parallel_shader_compile, link everything first: the uniform read is
+  // aborted while a program is still building, and repeated once all are done.
+  const gl=R.getContext(),parallel=gl.getExtension('KHR_parallel_shader_compile');
+  function issueShaders(){
+    if(!parallel)return [];
+    const pending={},checks=R.debug.checkShaderErrors,read=gl.getProgramParameter.bind(gl);
+    R.debug.checkShaderErrors=false;
+    gl.getProgramParameter=(p,k)=>{if(k===gl.ACTIVE_UNIFORMS&&!read(p,parallel.COMPLETION_STATUS_KHR))throw pending;return read(p,k)};
+    // One material per call, so an aborted read skips nothing else. The abort is
+    // caught inside the proxy scene's traverse, so R.compile still unwinds its
+    // render-state stack. Objects that would build the same program are skipped.
+    const issue=(sc,cam)=>{
+      const lights=[],seen=new Set();sc.traverseVisible(o=>{if(o.isLight)lights.push(o)});
+      let view;
+      const one={isScene:true,fog:sc.fog,environment:sc.environment,traverseVisible:f=>lights.forEach(f),
+        traverse:f=>{try{f(view)}catch(e){if(e!==pending)throw e}}};
+      sc.traverse(o=>{for(const m of [].concat(o.material||[])){
+        const g=o.geometry?.attributes||{},key=m.uuid+[o.isInstancedMesh,o.isSkinnedMesh,!!o.morphTargetInfluences,!!g.color,!!g.tangent,!!g.uv2].join();
+        if(seen.has(key))continue;seen.add(key);
+        view=Object.create(o);view.material=m;
+        // Like three, draw transparent double-sided surfaces as a back pass and a front pass.
+        if(m.transparent&&m.side===THREE.DoubleSide){
+          for(const side of [THREE.BackSide,THREE.FrontSide]){m.side=side;R.compile(one,cam)}
+          m.side=THREE.DoubleSide;m.needsUpdate=true
+        }else R.compile(one,cam)
+      }})
+    };
+    try{issue(scene,camera);fx.compile(issue)}
+    finally{delete gl.getProgramParameter;R.debug.checkShaderErrors=checks}
+    return R.info.programs.map(p=>p.program)
+  }
+  async function shadersBuilt(programs,report){
+    for(;;){
+      const done=programs.filter(p=>gl.getProgramParameter(p,parallel.COMPLETION_STATUS_KHR)).length;
+      report(programs.length?done/programs.length:1);
+      if(done===programs.length)break;
+      await new Promise(ok=>requestAnimationFrame(ok))
+    }
+    for(const p of programs)if(!gl.getProgramParameter(p,gl.LINK_STATUS))console.error('THREE.WebGLProgram: link failed',gl.getProgramInfoLog(p))
   }
   function build(){
     surfaces=storeSurfaces(THREE,CATS);surfaces.fresh=freshPackages(THREE,CATS.find(c=>c.id==='fresh').items,tex,rbox);dressShop();
-    store=createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfaces});
-    fx=createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfaces});view.terminal=createTerminal(counter,state,tex,fx,camera,noise);view.hot=createHotCounter(world,stage,fx,tex,state,counter,surfaces);built=true
+    // The shelf stock is built from the hand-held models, so the item rig comes first.
+    fx=createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfaces});
+    store=createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfaces,stock:fx.stock});view.terminal=createTerminal(counter,state,tex,fx,camera,noise);view.hot=createHotCounter(world,stage,fx,tex,state,counter,surfaces);built=true
   }
   // Compile every shader and upload every texture on the first frame, not when each object first turns into view.
   let warm=false,shadowAge=0;
@@ -107,17 +192,14 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
   function set(on){
     if(on===view.active)return;
     const {player}=state();
-    if(on&&!built){
+    if(on&&!view.ready){
       toggle.textContent='載入中 · Loading…';
-      prepare().then(()=>state().running&&set(true),()=>toggle.textContent='第一人稱 · First person');
+      prepare().then(()=>state().running&&state().player&&set(true),()=>toggle.textContent='第一人稱 · First person');
       return
     }
-    view.terminal?.close();fx?.reset();view.hot?.close();counter.oldFood.forEach(m=>m.visible=!on);
-    view.active=world.visible=on;
+    view.terminal?.close();fx?.reset();view.hot?.close();
+    view.active=on;
     shadowAge=Infinity;
-
-    details.forEach(o=>o.visible=on);
-    store.set(on);
     floor.material=on?tile:originalFloor;
     body.classList.toggle('walking',on);body.classList.remove('bag-open');
     if(on)actionLabel(toggle,'view','俯視','Overhead','V');
@@ -127,10 +209,10 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     stage.querySelector('#hover-tip').classList.add('hide');
     if(player)player.g.visible=!on;
     if(on){
-      x=player.x;z=player.z;height=1.55+gy(z,x);view.yaw=z>6?(stage.clientWidth<stage.clientHeight?1.12:.56):z>3?.52:Math.atan2(x,z+1);pitch=z>6?-.23:-.06;
+      x=player.x;z=player.z;height=1.55+gy(z,x);view.yaw=z>6?(stage.clientWidth<stage.clientHeight?.28:.51):z>3?.52:Math.atan2(x,z+1);pitch=z>6?.02:-.06;
       help.textContent=matchMedia('(pointer:coarse)').matches?'滑動環視 · Drag to look · Tap floor to walk':'WASD  Move    /    Drag  Look    /    E  Interact    /    B  Basket    /    V  View';
       help.style.opacity=1;clearTimeout(hint);hint=setTimeout(()=>help.style.opacity=0,6500)
-    }else{scene.background=sky;scene.fog=null}
+    }else{scene.background=sky;scene.fog=clearFog}
     resize()
   }
   addEventListener('blur',()=>drag=null);
@@ -176,6 +258,8 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
   }
   let gait=0;
   const fog=new THREE.FogExp2(0x14243c,.043),back=new THREE.Color();
+  // Zero-density fog of the same kind: overhead and eye level share one set of shader programs.
+  const clearFog=new THREE.FogExp2(0,0);scene.fog=clearFog;
   function render(dt,w,h){
     const {player:p,cop,pco,night,reduced,running,shelfFocus,paid}=state();
     const escort=p.arrested&&cop?.g.userData.escort;
@@ -273,13 +357,40 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     const count=String(p.basket.length);
     if(badge.textContent!==count)badge.textContent=count;
     bag.setAttribute('aria-expanded',String(body.classList.contains('bag-open')));
+    shoot(dt,w,h,night,false)
+  }
+  function overhead(dt){
+    if(!view.ready)return;
+    floor.material=originalFloor;
+    scene.background=sky;scene.fog=clearFog;
+    view.hot.tick(dt,state().player||{});
+    store.tick(dt,state().night)
+  }
+  // Compose the three menu shots in the playable store. No input, HUD or hand rig.
+  const shots=[
+    [4.84,1.43,4.23, .09,1.25,-.62, 61,.06],
+    [5.74,1.31,8.06, 3.45,1.44,4.6, 60,1],
+    [-3.29,1.48,3.1, -4.94,1.36,.91, 59,.81]
+  ];
+  function preview(dt,w,h){
+    const [x,y,z,tx,ty,tz,fov,dusk]=shots[state().look];
+    camera.position.set(x,y,z);
+    camera.lookAt(tx,ty,tz);
+    camera.aspect=w/h;
+    camera.fov=fov+Math.max(0,1.2-w/h)*18;
+    camera.updateProjectionMatrix();camera.updateMatrixWorld();
+    view.hot.tick(dt,{});
+    shoot(dt,w,h,dusk,true)
+  }
+  function shoot(dt,w,h,night,title){
+    floor.material=tile;
     back.copy(sky).lerp(fog.color,night*.8);scene.background=back;scene.fog=fog;
     const power=hemi.intensity,shade=hemi.color.getHex(),ground=hemi.groundColor.getHex(),sunPower=sun.intensity;
-    hemi.color.setHex(0xc4ddfa);hemi.groundColor.setHex(0x976d59);hemi.intensity=.44-night*.145;sun.intensity=.25-night*.14;
+    hemi.color.setHex(0xc4ddfa);hemi.groundColor.setHex(0x976d59);hemi.intensity=.43-night*.115;sun.intensity=.41-night*.29;
     const lamps=LAMPS.map(l=>[l.intensity,l.color.getHex(),l.distance]);
-    LAMPS.forEach((l,i)=>{l.distance=5.8;l.intensity=.48;l.color.setHex([0xffdfae,0xf1fffd,0xb6e4ff,0xffe2b9,0xc8f4ff][i])});
+    LAMPS.forEach((l,i)=>{l.distance=6.2;l.intensity=.49;l.color.setHex([0xffdfae,0xf1fffd,0xb6e4ff,0xffe2b9,0xc8f4ff][i])});
     store.tick(dt,night);
-    if(!warm)warmUp();
+    if(!title&&!warm)warmUp();
     // The sun's projection is independent of head turns. On touch screens,
     // refresh moving shadows at 20 Hz while the camera still renders every frame.
     const shadow=sun.shadow,automatic=shadow.autoUpdate;
@@ -291,17 +402,17 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
         shadowAge=Number.isFinite(shadowAge)?shadowAge%.05:0;
       }
     }
-    try{fx.render(dt,w,h,step)}finally{shadow.autoUpdate=automatic}
+    try{if(title)fx.renderScene(dt,night);else fx.render(dt,w,h,step)}finally{shadow.autoUpdate=automatic}
     hemi.color.setHex(shade);hemi.groundColor.setHex(ground);hemi.intensity=power;sun.intensity=sunPower;
     LAMPS.forEach((l,i)=>{l.distance=lamps[i][2];l.intensity=lamps[i][0];l.color.setHex(lamps[i][1])})
   }
   function dressShop(){
     tile=new THREE.ShaderMaterial({
       extensions:{derivatives:true},
-      uniforms:{storeLight:{value:surfaces.light}},
+      uniforms:{storeLight:{value:surfaces.light},stoneMap:{value:shopGrain(THREE)}},
       vertexShader:`varying vec3 pos;
         void main(){pos=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
-      fragmentShader:`uniform sampler2D storeLight;varying vec3 pos;
+      fragmentShader:`uniform sampler2D storeLight,stoneMap;varying vec3 pos;
         float rect(vec2 p,vec2 b){return length(max(abs(p)-b,0.));}
         void main(){
           vec2 p=pos.xz, uv=p/.72, edge=abs(fract(uv)-.5);
@@ -309,26 +420,21 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
           vec2 width=max(footprint*.5,vec2(.004));
           vec2 grout=smoothstep(.495-width,.495+width,edge)*min(vec2(1.),.010/footprint);
           float seam=max(grout.x,grout.y);
-          float polish=sin(p.x*15.+cos(p.y*9.))*.4+sin(p.y*31.+p.x*3.)*.35;
-          float checker=mod(floor(uv.x)+floor(uv.y),2.);
-          vec3 c=mix(vec3(.32,.329,.318),vec3(.342,.35,.339),checker);
+          vec3 stone=texture2D(stoneMap,p/1.7).rgb-.5;
+          float tint=texture2D(stoneMap,floor(uv)*.133).r-.5;
+          vec3 c=vec3(.343,.34,.314)+.047*stone.r+.081*stone.b+.051*tint;
           float d=rect(vec2(mod(p.x+3.,3.)-1.5,p.y+.9),vec2(.48,1.7));
           if(p.x< -3.||p.x>6.)d=9.;
           d=min(d,min(abs(p.y+4.05),rect(p-vec2(-5.,1.2),vec2(.5,2.3))));
           c*=1.-.53*exp(-d*4.3)-.23*seam;
           vec2 refl=p+(p-cameraPosition.xz)*(3.05/cameraPosition.y);
           float lamp=rect(mod(refl+1.5,3.)-1.5,vec2(.23,.91));
-          float wear=fract(sin(dot(floor(p*114.),vec2(17.17,97.12)))*4421.5);
-          float glint=exp(-lamp*7.)*.205+exp(-lamp*1.5)*.085;
+          float glint=exp(-lamp*(8.+4.*stone.g))*.155+exp(-lamp*1.8)*.081;
           float waterline=abs(p.y+3.72);
           float stripe=abs(mod(refl.x-.5,1.2)-.6);
           c+=vec3(.024,.091,.126)*exp(-waterline*.86)*(1.+exp(-stripe*6.))*smoothstep(.5,1.,p.x);
-          glint*=.94+.075*polish;
-          float stone=sin(p.x*7.+sin(p.y*19.))*sin(p.y*8.+sin(p.x*27.));
-          c+=.024*(wear-.5)*(1.-smoothstep(.006,.018,max(footprint.x,footprint.y)))-.008*stone;
-          c*=.83+texture2D(storeLight,p/16.+.5).rgb*.83;
-          float gloss=1.-seam;
-          glint*=gloss*(1.22+.14*stone);
+          c*=.81+texture2D(storeLight,p/16.+.5).rgb*.82;
+          glint*=(1.-seam)*(1.-stone.g*.56);
           c+=vec3(.027)*4.*seam*(1.-seam);
           c+=vec3(.035,.067,.09)*exp(-abs(p.y+3.65)*1.8);
           c+=vec3(.19,.092,.024)*exp(-length(p-vec2(-4.6,-2.55))*1.6);
@@ -373,12 +479,15 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     for(let i=-5;i<=5;i+=2)box(7.46,1.55,i,.065,2.35,.065,0x839798);
     const pane=new THREE.MeshBasicMaterial({color:0xa5dfeb,transparent:true,opacity:.105,depthWrite:false});
     for(const [x,z,w,d] of [[-1.55,5,10.8,.012],[6.85,5,1.3,.012],[7.48,0,.012,10]])box(x,1.54,z,w,2.29,d,0xffffff).material=pane;
+    // Only the eye-level camera should see the roof and window structure.
+    for(const mesh of world.children)mesh.layers.set(SHOP_EYE);
     const tubs=new Map(),tags=new Map();
     for(const [i,cat] of CATS.filter(c=>c.shelf!==undefined).entries()){
       const x=cat.shelf;
       for(const dx of [-.48,.48])box(x+dx,2.8,.89,.012,.62,.012,0x485954);
       box(x,2.49,.89,1.48,.38,.05,0x16383b);
       print(sign('0'+(i+1)+'  '+cat.n,cat.en.toUpperCase(),['#b13728','#08675f','#245075'][i]),x,2.49,.922,1.46,.365);
+      for(const mesh of world.children.slice(-4))mesh.layers.set(SHOP_EYE);
       const promo=tex(920,232,g=>{
         const shade=['#982e21','#a33a20','#15405a'][i];
         g.fillStyle=shade;g.fillRect(0,0,920,232);
@@ -413,11 +522,10 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
             const rim=new THREE.Mesh(new THREE.TorusGeometry(r*.99,.006,6,24),new THREE.MeshBasicMaterial({color:0xfff5dc}));
             rim.position.z=-.004;tubs.set(it,[tub,rim])
           }
-          for(const part of tubs.get(it)){const copy=part.clone();m.add(copy);details.push(copy)}
+          for(const part of tubs.get(it)){const copy=part.clone();m.add(copy)}
         }
         if(it.k==='bag'&&!endcap){
-          const front=print(packTex(it),side*.505,0,0,.94,.92,side*Math.PI/2,m);
-          details.push(front)
+          print(packTex(it),side*.505,0,0,.94,.92,side*Math.PI/2,m);
         }
         if(side){
           if(!tags.has(it))tags.set(it,tex(160,48,g=>{g.fillStyle='#fffcdf';g.fillRect(0,0,160,48);g.fillStyle='#17353a';g.font='bold 22px Arial';g.fillText(it.n,3,29,91);g.fillStyle='#b3251e';g.font='bold 30px Arial';g.fillText('$'+it.p,96,34,63)}));
@@ -425,11 +533,69 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
         }
       }
     }
+    // Printed covers on the window rack. Photos come from images the shop already loads.
+    const pics={};for(const k of ['fresh-atlas','homes','street','evening'])(pics[k]=new Image()).src='models/'+k+'.webp';
+    const issues={
+      '日報':['street',[.12,.05,.5,.8],['北市捷運 新線明年通車','寒流來襲 週末探 9 度']],
+      '晚報':['homes',[.4,.1,.5,.8],['老公寓 都更 有望','夜市 人潮 回流']],
+      '財經週刊':['homes',[.62,0,.24,.6],['台股 站上新高','年終 怎麼存','2027 房市展望'],'#ffd23f','#1f3a5f'],
+      '時尚月刊':['evening',[.52,.01,.4,.5],['冬季穿搭 120 款','皮衣這樣挑','街拍特輯'],'#c2185b'],
+      '漫畫週刊':[null,0,['新連載！','超人氣 3 篇','附錄 貼紙'],'#ffe94d'],
+      '美食雜誌':['fresh-atlas',[.005,.25,.2,.25],['巷弄小吃 50 選','便當之最'],'#ffe2a8'],
+      '八卦週刊':['homes',[.445,.02,.12,.3],['獨家直擊','深夜現身巷口超商','本刊 全程跟拍'],'#ffe600']
+    };
+    const covers=new Map(),zh='"Microsoft JhengHei","Noto Sans TC",sans-serif';
+    function photo(g,key,[sx,sy,sw,sh],w,h,y=0){
+      const im=pics[key];if(!im?.naturalWidth)return;
+      g.drawImage(im,sx*im.naturalWidth,sy*im.naturalHeight,sw*im.naturalWidth,sh*im.naturalHeight,0,y,w,h)
+    }
+    function cover(it){
+      const [key,crop,lines,accent,tint]=issues[it.n],light=key==='evening';
+      if(it.k==='paper')return tex(300,250,(g,w,h)=>{
+        g.fillStyle='#efebdf';g.fillRect(0,0,w,h);g.fillStyle='#16181b';
+        g.font='900 46px '+zh;g.fillText(it.n,12,48);g.font='bold 10px Arial';g.fillText('2026 · 12 · 19   /   NT$'+it.p,150,44);
+        g.fillRect(12,58,w-24,3);g.font='900 21px '+zh;g.fillText(lines[0],12,88,w-24);
+        g.save();g.filter='grayscale(1) contrast(1.1)';g.translate(12,0);photo(g,key,crop,150,112,100);g.restore();
+        g.font='bold 13px '+zh;g.fillText(lines[1],170,114,w-182);
+        g.fillStyle='#8d8a82';for(let y=124;y<h-8;y+=7)g.fillRect(y<212?170:12,y,y<212?w-182:w-24,2)
+      });
+      return tex(256,320,(g,w,h)=>{
+        g.fillStyle=it.c;g.fillRect(0,0,w,h);
+        if(key){
+          photo(g,key,crop,w,h);
+          if(tint){g.globalCompositeOperation='color';g.globalAlpha=.55;g.fillStyle=tint;g.fillRect(0,0,w,h);g.globalCompositeOperation='source-over';g.globalAlpha=1}
+        }else{
+          // Comic issue: speed lines and a halftone field instead of a photo.
+          g.fillStyle='#fff6';for(let a=0;a<6.28;a+=.13){g.beginPath();g.moveTo(128,190);g.lineTo(128+400*Math.cos(a),190+400*Math.sin(a));g.lineTo(128+400*Math.cos(a+.05),190+400*Math.sin(a+.05));g.fill()}
+          g.fillStyle='#c2410c66';for(let y=96;y<h;y+=9)for(let x=(y/9%2)*4.5;x<w;x+=9){g.beginPath();g.arc(x,y,1+y/90,0,7);g.fill()}
+          g.strokeStyle='#1b1b1b';g.lineWidth=5;g.strokeRect(14,98,104,96);g.strokeRect(126,98,116,150)
+        }
+        const shade=g.createLinearGradient(0,0,0,h);
+        for(const [t,c] of [[0,'#0000006b'],[.3,'#0000'],[.62,'#0000'],[1,'#000000b0']])shade.addColorStop(t,c);
+        if(!light){g.fillStyle=shade;g.fillRect(0,0,w,h)}
+        g.fillStyle=light?'#2a0d18':'#fff';g.font='900 62px '+zh;g.fillText(it.n.slice(0,2),12,66,w-24);
+        g.font='bold 11px Arial';g.fillText('2026 · 12   /   NO.'+(1100+it.p),14,84);
+        g.shadowColor=light?'#fff':'#000b';g.shadowBlur=5;
+        lines.forEach((s,i)=>{g.fillStyle=i?light?'#2a0d18':'#fff':accent;g.font=(i?'bold 19px ':'900 31px ')+zh;g.fillText(s,14,h-110+i*30+(i?6:0),w-28)});
+        g.shadowBlur=0;g.fillStyle='#fff';g.fillRect(w-62,h-44,50,34);g.fillStyle='#111';
+        for(let x=w-58;x<w-16;x+=2+x%3)g.fillRect(x,h-41,1+x%2,20);
+        g.font='bold 9px Arial';g.fillText('NT$'+it.p,w-58,h-13)
+      })
+    }
+    for(const im of Object.values(pics))im.onload=()=>covers.forEach(m=>m.map.redraw());
+    for(const m of CATS.find(c=>c.id==='mag').meshes){
+      const it=m.userData.it;
+      if(!covers.has(it))covers.set(it,new THREE.MeshStandardMaterial({map:cover(it),roughness:it.k==='paper'?.85:.36}));
+      const page=new THREE.Mesh(quad,covers.get(it));
+      page.scale.set(.35,m.userData.t?.392:.292,1);page.position.z=-.0158;page.rotation.y=Math.PI;m.add(page)
+    }
+    const overheadStart=world.children.length;
     print(sign('收銀台','CHECKOUT   /   24H','#106455'),-4.82,2.38,1.2,2,.5,Math.PI/2);
     for(const z of [.4,2])box(-4.82,2.88,z,.013,.48,.013,0x365153);
     print(sign('冷 藏 飲 品','CHILLED DRINKS','#084e54'),3.5,2.49,-3.88,1.24,.3);
     box(0,-.35,6,62,.04,52,0x242c3a);
-    print(sign('轉角 24','OPEN ALL NIGHT','#086e65'),7.38,2.32,1.5,1.45,.36,-Math.PI/2)
+    print(sign('轉角 24','OPEN ALL NIGHT','#086e65'),7.38,2.32,1.5,1.45,.36,-Math.PI/2);
+    for(const mesh of world.children.slice(overheadStart))mesh.layers.set(SHOP_EYE)
   }
   return view
 }

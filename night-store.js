@@ -1,5 +1,5 @@
-// The shop uses a separate eye-level material set. Logical product meshes stay pickable.
-function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfaces}){
+// Both cameras share the same detailed shop. Logical product meshes stay pickable.
+function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfaces,stock}){
   const T=THREE,PI=Math.PI,changes=[],people=new WeakMap(),dressings=new T.Group();
   world.add(dressings);
   const loader=new T.TextureLoader(),maps={};
@@ -22,21 +22,15 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
       if(!converted.has(m))converted.set(m,surfaces.lit(m.clone()));
       return converted.get(m)
     }
-    if(!m?.isMeshToonMaterial||m.transparent)return m;
-    if(!converted.has(m)){
-      const col=m.color.clone().lerp(new T.Color(0x777771),.14);
-      const a=new T.MeshPhongMaterial({color:col,map:m.map,alphaTest:m.alphaTest,side:m.side,shininess:28,specular:0x282921,emissive:m.emissive,emissiveIntensity:m.emissiveIntensity});
-      converted.set(m,a)
-    }
-    return converted.get(m)
+    return m
   }
   scene.traverse(o=>{
     if(!o.isMesh)return;
-    if(o.userData.overheadLabel)replace(o,'visible',false);
+    if(o.userData.overheadLabel)o.layers.set(SHOP_MAP);
     const mat=Array.isArray(o.material)?o.material.map(finish):finish(o.material);
     if(mat!==o.material)replace(o,'material',mat)
   });
-  createStreetProps({T,R,scene,replace,tex,rbox});
+  const scooterView=createStreetProps({T,R,scene,replace,tex,rbox});
   // Stone aggregate with recessed grout joints and worn edges on the arcade.
   const paving=tex(512,512,(g,w,h)=>{
     const pixels=g.createImageData(w,h);
@@ -96,8 +90,10 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
     }
   });
   const mist=new T.MeshBasicMaterial({map:dirt,transparent:true,opacity:.68,depthWrite:false,side:T.DoubleSide});
+  const windowStart=dressings.children.length;
   for(let i=0;i<6;i++)mesh(dressings,new T.PlaneGeometry(1.77,2.2),mist,-6.02+i*1.785,1.5,5.084);
   for(let i=0;i<5;i++)mesh(dressings,new T.PlaneGeometry(1.95,2.2),mist,7.484,1.5,-4+i*2).rotation.y=-PI/2;
+  for(const o of dressings.children.slice(windowStart))o.layers.set(SHOP_EYE);
   // Shared package fronts also appear on the item in the player's hands.
   const names=['RAIN  /  UMBRELLA','RAINCOAT','FACIAL TISSUE','ALKALINE AA','SOFT COTTON','MINT DROPS','SKIN CARE','PROTECTION'];
   const daily=CATS.find(c=>c.id==='daily');
@@ -155,8 +151,36 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
     }
     cartons.set(key,geo);return geo
   }
-  const photoMats=new Map(),packetGeo=surfaces.foil(.275,.289,.128).rotateY(Math.PI/2);
+  // Bags keep the hand model's proportions (foil 1.04 x 1.29 x .43) at shelf size.
+  const photoMats=new Map(),packetGeo=surfaces.foil(.236,.293,.098).rotateY(Math.PI/2),endcapPacket=surfaces.foil(.2,.248,.083);
   const hiddenPack=new T.MeshBasicMaterial({visible:false});
+  // Noodles, drinks and snack boxes are the hand-held model at shelf scale:
+  // cups and bowls stacked, rows behind the front. One InstancedMesh per item
+  // and material; a sold facing collapses its copies before each render.
+  const stockKinds=['cup','bowl','can','bottle','carton','box'],placements=new Map(),stockRefs=[];
+  const span=new T.Box3(),extent=new T.Vector3(),centre=new T.Vector3(),zero=new T.Matrix4().makeScale(0,0,0);
+  function shelve(cat,m){
+    const {it,side}=m.userData,{box}=stock(it),size=box.getSize(new T.Vector3()),cooler=cat.id==='drink';
+    span.setFromObject(m).getSize(extent);span.getCenter(centre);
+    const s=Math.min((side?extent.z:extent.x)*.95/size.x,.29/size.y),d=size.z*s,h=size.y*s;
+    const stack=it.k==='cup'||it.k==='bowl'||it.tin?Math.max(1,Math.min(3,Math.floor(.31/h))):1; // boards leave .32 m between tiers
+    // Gondola stock starts at the board edge; endcaps and the cooler at the old package front.
+    const front=side?m.parent.position.x+side*.44:span.max.z,budget=side?.41:cooler?front+4.88:.28;
+    const rows=Math.max(1,Math.min(cooler?4:3,Math.floor(budget/(d+.01))));
+    const turn=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),side?side*PI/2:0),scale=new T.Vector3().setScalar(s);
+    if(!placements.has(it))placements.set(it,[]);
+    for(let r=0;r<rows;r++)for(let k=0;k<stack;k++){
+      const inset=d/2+r*(d+.01),y=span.min.y+k*(h+.002)-box.min.y*s;
+      const at=side?new T.Vector3(front-side*inset,y,centre.z):new T.Vector3(centre.x,y,front-inset);
+      // Rows behind the cooler front are display depth and stay when the front is taken.
+      placements.get(it).push({root:cooler&&r?null:m,owner:m,matrix:new T.Matrix4().compose(at,turn,scale)})
+    }
+  }
+  function stockFinish(m){
+    const c=m.clone();
+    if(c.transparent&&!c.depthWrite){c.transparent=false;c.alphaTest=.5}
+    return surfaces.lit(c)
+  }
   for(const cat of CATS){
     for(const m of cat.meshes){
       const {it,side,endcap}=m.userData;
@@ -175,6 +199,11 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
       }
       const row=cat.id==='noodle'?0:cat.id==='snack'?1:cat.id==='drink'?2:cat.id==='daily'?3:-1;
       if(row<0)continue;
+      if(stockKinds.includes(it.k)){
+        shelve(cat,m);replace(m,'material',hiddenPack);
+        for(const child of m.children)replace(child,'visible',false);
+        continue
+      }
       const photo=surfaces.label(it);
       if(photo&&!photoMats.has(photo))photoMats.set(photo,surfaces.lit(new T.MeshStandardMaterial({
         map:photo,roughness:it.k==='bag'?.34:.54,metalness:.035,emissiveMap:photo,emissive:0x303030})));
@@ -197,6 +226,8 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
         for(const child of m.children)replace(child,'visible',false);
         replace(m,'geometry',packetGeo);replace(m,'scale',new T.Vector3(1,1,1));
         replace(m,'material',print)
+      }else if(endcap&&it.k==='bag'){
+        replace(m,'geometry',endcapPacket);replace(m,'material',print)
       }else if(m.geometry.type==='CylinderGeometry'){
         const wrap=mesh(m,new T.CylinderGeometry(.081,.081,.199,22,1,true,-1.44,2.88),print,0,-.016,0);
         wrap.visible=false;replace(wrap,'visible',true)
@@ -207,6 +238,26 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
       }
     }
   }
+  const finishes=new Map();
+  for(const [it,list] of placements)for(const {geometry,material} of stock(it).parts){
+    if(!finishes.has(material))finishes.set(material,stockFinish(material));
+    const inst=new T.InstancedMesh(geometry,finishes.get(material),list.length);
+    inst.frustumCulled=false;inst.receiveShadow=true;
+    // A click on any copy picks the shelf product it stands for.
+    inst.userData.owners=list.map(p=>p.owner);
+    list.forEach(({root,matrix},i)=>{inst.setMatrixAt(i,matrix);if(root)stockRefs.push({root,inst,i,matrix,shown:true})});
+    dressings.add(inst)
+  }
+  // The overhead game's display rows behind each cooler front are replaced by the instances.
+  for(const o of scene.children)if(o.userData.decor)replace(o,'visible',false);
+  const beforeRender=scene.onBeforeRender;
+  scene.onBeforeRender=function(...args){
+    for(const r of stockRefs){
+      const on=r.root.visible;if(on===r.shown)continue;
+      r.shown=on;r.inst.setMatrixAt(r.i,on?r.matrix:zero);r.inst.instanceMatrix.needsUpdate=true
+    }
+    return beforeRender.apply(this,args)
+  };
   // Powder-coated racking, rail inserts, shelf lights, chiller seals and kick vents.
   for(const x of [-1.5,1.5,4.5]){
     for(const sign of [-1,1]){
@@ -348,6 +399,8 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
         gl_FragColor=vec4(color,opacity);
       }`
   });
+  glazing.userData.pickThrough=true;
+  const outsideStart=dressings.children.length;
   for(const [x,z,w,yaw] of [[-1.55,5.087,10.8,0],[6.85,5.087,1.3,0],[7.49,0,10,-PI/2]]){
     mesh(dressings,new T.PlaneGeometry(w,2.22),glazing,x,1.52,z).rotation.y=yaw
   }
@@ -393,8 +446,9 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
         gl_FragColor=vec4(c,1.);
       }`
   });
-  replace(counter.road,'visible',false);
+  counter.road.layers.set(SHOP_MAP);
   mesh(dressings,new T.PlaneGeometry(30.3,4.2),wet,-2.85,-.298,10.9).rotation.x=-PI/2;
+  for(const o of dressings.children.slice(outsideStart))o.layers.set(SHOP_EYE);
   const porch=new T.PointLight(0xffdfb8,1.12,4,1.4);porch.position.set(4.05,2.09,6.58);dressings.add(porch);
   const light=new T.PointLight(0xa3e1ff,.54,4.4,1.6);light.position.set(3.3,1.95,-3.28);dressings.add(light);
   const till=new T.PointLight(0xffb772,.68,5,1.7);till.position.set(-4.7,2.45,.98);dressings.add(till);
@@ -757,12 +811,18 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
     for(const [o,k,before,after] of on?changes:changes.slice().reverse()){
       if(k==='scale')o.scale.copy(on?after:before);else o[k]=on?after:before
     }
-    for(const g of scene.children)if(g.userData.wardrobe)personView(g,on)
+    for(const g of scene.children){
+      if(g.userData.wardrobe)personView(g,on);
+      else if(g.userData.fp?.kind==='scooter')scooterView(g,on)
+    }
   }
   function tick(dt,night){
     poseDelta=dt;poseTime+=dt;wet.uniforms.dark.value=night;
     if(!atlasReady)updateAtlas();
-    for(const g of scene.children)if(g.userData.wardrobe&&g.visible)personView(g,true);
+    for(const g of scene.children)if(g.visible){
+      if(g.userData.wardrobe)personView(g,true);
+      else if(g.userData.fp?.kind==='scooter')scooterView(g,true)
+    }
   }
   return {set,tick}
 }

@@ -6,9 +6,11 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
   const uniforms={inv:{value:new T.Matrix4()},vp:{value:new T.Matrix4()},eye:{value:camera.position},image:{value:rt.texture},depth:{value:rt.depthTexture},px:{value:new T.Vector2()},focus:{value:0},night:{value:0}};
   uniforms.clipRange={value:new T.Vector2(camera.near,camera.far)};
   uniforms.depthUnit={value:0};
+  uniforms.profile={value:0};
   pass.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
     vertexShader:`varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-    fragmentShader:`uniform mat4 inv,vp;uniform vec3 eye;uniform sampler2D image;uniform highp sampler2D depth;uniform vec2 px,clipRange;uniform float focus,night,depthUnit;varying vec2 uv0;
+    fragmentShader:`uniform mat4 inv,vp;uniform vec3 eye;uniform sampler2D image;uniform highp sampler2D depth;uniform vec2 px,clipRange;uniform float focus,night,depthUnit,profile;varying vec2 uv0;
+    ${shopFilm}
     // Coordinates are in metres. The spill follows the fixtures when the camera turns.
     vec3 fixtureLight(vec3 p,vec3 c,float l){
       vec2 q=p.xz;
@@ -85,18 +87,8 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
           t=t*1.16+.052;
         }
       }
-      float l=dot(c,vec3(.2126,.7152,.0722));
-      c=mix(vec3(l),c,.95);
-      c+=glow*.015;
-      // Gentle shoulder on lit signage and cool blacks under the shelves.
-      c=max(c-.03,0.)*1.12;
-      c+=vec3(.005,.014,.023)*(1.-smoothstep(.06,.46,l));
-      c+=vec3(.034,.013,-.026)*l*l;
-      vec3 bright=max(c-.76,0.);
-      c=min(c,vec3(.76))+.24*(1.-exp(-bright*4.25));
-      vec2 u=uv-.5;c*=1.-smoothstep(.045,.52,dot(u,u))*(.245+.055*night);
-      c*=1.-focus*.57;
-      gl_FragColor=vec4(max(c,vec3(.014,.021,.029)),1.);
+      c+=glow*.013*(1.-.68*c);
+      gl_FragColor=vec4(film(c,uv,profile,night)*(1.-focus*.57),1.);
     }`
   })));
   const arms=new T.Scene(),lens=new T.PerspectiveCamera(43,1,.03,16);
@@ -273,9 +265,10 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
   });
   scrim.addEventListener('click',e=>{if(drag?.moved)e.stopImmediatePropagation();drag=null},true);
   for(const end of ['pointerup','pointercancel'])scrim.addEventListener(end,()=>{const last=drag;setTimeout(()=>{if(last===drag)drag=null},0)});
-  const packaged=new WeakMap(),opened=new WeakMap();
-  function build(it,eating){
-    const cache=eating?opened:packaged;
+  const packaged=new WeakMap(),opened=new WeakMap(),stocked=new WeakMap();
+  // shelf=true builds the same model with fewer segments for the shelf stock.
+  function build(it,eating,shelf=false){
+    const cache=shelf?stocked:eating?opened:packaged,S=n=>shelf?Math.max(8,n>>2):n;
     if(cache.has(it))return cache.get(it);
     const p=new T.Group(),k=it.k,base=material(it.c||'#efe1bb'),paper=material(0xfff6df),cap=material(it.lc||0xe0b74f);
     const fresh=surfaces.fresh(it);
@@ -292,34 +285,51 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     let w=1.03;
     if(noodle||k==='oden'){
       w=1.31;
-      mesh(p,new T.CylinderGeometry(.655,.51,.68,56),base);
-      mesh(p,new T.CylinderGeometry(.661,.663,.055,56),paper,0,.328);
-      mesh(p,new T.CylinderGeometry(.54,.535,.048,56),paper,0,-.28);
-      mesh(p,new T.CircleGeometry(.658,64),ink,0,.36).rotation.x=-Math.PI/2;
-      if(photo)mesh(p,new T.CylinderGeometry(.651,.524,.59,48,1,true,-1.23,2.46),ink);
+      mesh(p,new T.CylinderGeometry(.655,.51,.68,S(56)),base);
+      mesh(p,new T.CylinderGeometry(.661,.663,.055,S(56)),paper,0,.328);
+      mesh(p,new T.CylinderGeometry(.54,.535,.048,S(56)),paper,0,-.28);
+      mesh(p,new T.CircleGeometry(.658,S(64)),ink,0,.36).rotation.x=-Math.PI/2;
+      if(photo)mesh(p,new T.CylinderGeometry(.651,.524,.59,S(48),1,true,-1.23,2.46),ink);
       p.rotation.x=.76
     }else if(k==='bottle'||k==='can'){
-      const bottle=k==='bottle';w=bottle?.57:.74;
-      const h=bottle?1.04:1.18,r=w*.5;
-      mesh(p,new T.CylinderGeometry(r,r,h,48),base);
-      if(bottle){mesh(p,new T.CylinderGeometry(.127,r,.24,40),base,0,.64);mesh(p,new T.CylinderGeometry(.135,.135,.16,36),cap,0,.83)}
-      for(const s of [-1,1])mesh(p,new T.TorusGeometry(r*.98,.018,8,48),paper,0,s*h*.485).rotation.x=Math.PI/2;
+      // it.tin: a squat food tin with a full-width pull-ring lid, not a drink can.
+      const bottle=k==='bottle',tin=!!it.tin;w=bottle?.57:tin?.92:.74;
+      const h=bottle?1.04:tin?.6:1.18,r=w*.5,bandH=tin?.42:.62;
+      mesh(p,new T.CylinderGeometry(r,r,h,S(48)),base);
+      if(bottle){mesh(p,new T.CylinderGeometry(.127,r,.24,S(40)),base,0,.64);mesh(p,new T.CylinderGeometry(.135,.135,.16,S(36)),cap,0,.83)}
+      for(const s of [-1,1])mesh(p,new T.TorusGeometry(r*.98,.018,shelf?4:8,S(48)),paper,0,s*h*.485).rotation.x=Math.PI/2;
       const label=document.createElement('canvas');label.width=768;label.height=256;
       const g=label.getContext('2d');g.fillStyle=it.lc||it.c;g.fillRect(0,0,768,256);g.fillStyle='#fff7d7';g.fillRect(0,39,768,178);
       g.fillStyle='#172d36';g.textAlign='center';g.font='900 47px Microsoft JhengHei,sans-serif';g.fillText(it.n,384,132,300);g.font='bold 19px Arial';g.fillText('CORNER   24',384,178);
-      const band=mesh(p,new T.CylinderGeometry(r+.004,r+.004,.62,56,1,true),new T.MeshPhongMaterial({map:new T.CanvasTexture(label)}));band.rotation.y=Math.PI;
+      const band=mesh(p,new T.CylinderGeometry(r+.004,r+.004,bandH,S(56),1,true),new T.MeshPhongMaterial({map:new T.CanvasTexture(label)}));band.rotation.y=Math.PI;
       if(photo){
-        mesh(p,new T.CylinderGeometry(r+.009,r+.009,.63,48,1,true,-1.29,2.58),ink);
+        // The photo keeps its 1.5:1 shape on a tin's shorter band.
+        const arc=tin?1.5*bandH/r:2.58;
+        mesh(p,new T.CylinderGeometry(r+.009,r+.009,bandH+.01,S(48),1,true,-arc/2,arc),ink);
       }
-      if(bottle)for(let i=0;i<34;i++){
+      if(bottle){if(!shelf)for(let i=0;i<34;i++){
         const a=i*2*Math.PI/34;
         mesh(p,rbox(.01,.123,.009,.003),cap,.136*Math.sin(a),.83,.136*Math.cos(a)).rotation.y=a
-      }
-      else{
-        mesh(p,new T.CylinderGeometry(r*.94,r*.94,.02,48),chrome,0,h/2);
-        const tab=mesh(p,new T.TorusGeometry(.083,.018,8,24),chrome,0,h/2+.02,.044);
+      }}
+      else if(tin){
+        mesh(p,new T.CylinderGeometry(r*.94,r*.94,.02,S(48)),chrome,0,h/2);
+        const score=mesh(p,new T.TorusGeometry(r*.8,.008,4,S(48)),chrome,0,h/2+.012);score.rotation.x=Math.PI/2;
+        const ring=mesh(p,new T.TorusGeometry(.1,.016,shelf?4:8,S(24)),chrome,0,h/2+.02,r*.5);ring.rotation.x=Math.PI/2
+      }else{
+        mesh(p,new T.CylinderGeometry(r*.94,r*.94,.02,S(48)),chrome,0,h/2);
+        const tab=mesh(p,new T.TorusGeometry(.083,.018,shelf?4:8,S(24)),chrome,0,h/2+.02,.044);
         tab.rotation.x=Math.PI/2;tab.scale.x=.65
       }
+    }else if(k==='carton'){
+      // Gable-top and brick cartons, in the cooler's proportions scaled to hand size.
+      const gable=!!it.g,K=gable?4.45:8.06,h=(gable?.2:.16)*K,d=(gable?.13:.07)*K;
+      w=(gable?.15:.11)*K;
+      mesh(p,rbox(w,h,d,.012*K),base);
+      mesh(p,new T.PlaneGeometry(w*.94,h*.88),ink,0,-.02*h,d/2+.004);
+      if(gable){
+        mesh(p,rbox(w*.998,.092*K,.092*K,.004*K),base,0,h/2).rotation.x=Math.PI/4;
+        mesh(p,rbox(w,.025*K,.012*K,.002*K),base,0,h/2+.078*K)
+      }else mesh(p,rbox(w*1.01,.012*K,d*1.02,.004*K),paper,0,h/2)
     }else if(k==='cash'&&it.n==='NT$ 1000'){
       w=1.42;mesh(p,new T.PlaneGeometry(w,.676),new T.MeshBasicMaterial({map:thousand,side:T.DoubleSide}))
     }else if(k==='card'||k==='cash'){
@@ -342,7 +352,8 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     else{
       const flat=['slip','mag','paper'].includes(k),tray=['bento','pasta','roll'].includes(k);
       w=tray?1.38:flat?.88:1.04;
-      const h=tray?1.06:1.29,d=flat?.034:tray?.28:.43;
+      // Snack boxes face out square like their print; daily goods are flat blister cards.
+      const h=tray?1.06:k==='box'?.94:1.29,d=flat?.034:tray?.28:k==='box'?.38:surfaces.daily.has(it)?.23:.43;
       if(k==='bag'&&photo){
         const seam=new T.MeshStandardMaterial({color:it.c,roughness:.37,metalness:.08});
         const info=document.createElement('canvas');info.width=384;info.height=512;
@@ -447,6 +458,23 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     flipMotion=sourceMesh=null;touchPoint=null;current=previous=drag=null;mode='';lastState='';basket=state().player?.basket.slice()||[];
     uniforms.focus.value=0;stage.classList.remove('examining');object.clear()
   }
+  function renderScene(dt,night,focused=false){
+    uniforms.profile.value=state().look;
+    const size=R.getDrawingBufferSize(new T.Vector2()),scale=Math.min(1,Math.sqrt(3200000/(size.x*size.y)));
+    const rw=Math.round(size.x*scale),rh=Math.round(size.y*scale);
+    if(rw!==rt.width||rh!==rt.height)rt.setSize(rw,rh);
+    uniforms.px.value.set(1/rw,1/rh);uniforms.night.value=night;
+    uniforms.focus.value+=((focused?1:0)-uniforms.focus.value)*Math.min(1,dt*10);
+    camera.updateMatrixWorld();
+    uniforms.vp.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    uniforms.inv.value.copy(uniforms.vp.value).invert();
+    R.setRenderTarget(rt);
+    if(!uniforms.depthUnit.value){
+      const gl=R.getContext(),bits=gl.getParameter(gl.DEPTH_BITS)||16;
+      uniforms.depthUnit.value=1/(2**Math.min(bits,24)-1);
+    }
+    R.render(scene,camera);R.setRenderTarget(null);R.render(pass,screen);
+  }
   function render(dt,w,h,step){
     const {player:p,running,shelfFocus,night,reduced}=state(),m=shelfFocus?.mesh;
     const warm=Math.exp(-Math.abs(p.x+4.7)*.82),cool=Math.exp(-Math.abs(p.z+3.9)*.95);
@@ -463,14 +491,6 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     if(p.state!==lastState&&p.cur?.it&&['eating','reading','steep','smoking'].includes(p.state))gesture(p.cur.it,'use');
     lastState=p.state;previous=m;basket=p.basket.slice();
     stage.classList.toggle('examining',!!m);
-    const size=R.getDrawingBufferSize(new T.Vector2()),scale=Math.min(1,Math.sqrt(3200000/(size.x*size.y)));
-    const rw=Math.round(size.x*scale),rh=Math.round(size.y*scale);
-    if(rw!==rt.width||rh!==rt.height)rt.setSize(rw,rh);
-    uniforms.px.value.set(1/rw,1/rh);uniforms.night.value=night;
-    uniforms.focus.value+=((m?1:0)-uniforms.focus.value)*Math.min(1,dt*10);
-    camera.updateMatrixWorld();
-    uniforms.vp.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    uniforms.inv.value.copy(uniforms.vp.value).invert();
     if(flipMotion&&running){
       const f=flipMotion;
       f.t+=dt*(reduced?3:1);
@@ -485,12 +505,7 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     if(hideSource)lifted.visible=false;
     const onTray=mode==='serve'&&elapsed<.245&&!current.visible;
     if(onTray)current.visible=true;
-    R.setRenderTarget(rt);
-    if(!uniforms.depthUnit.value){
-      const gl=R.getContext(),bits=gl.getParameter(gl.DEPTH_BITS)||16;
-      uniforms.depthUnit.value=1/(2**Math.min(bits,24)-1);
-    }
-    R.render(scene,camera);R.setRenderTarget(null);R.render(pass,screen);
+    renderScene(dt,night,!!m);
     if(hideSource)lifted.visible=true;
     if(p.arrested)return;
     if(onTray)current.visible=false;
@@ -626,5 +641,32 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     if(!active)return;
     R.autoClear=false;R.clearDepth();R.render(arms,lens);R.autoClear=true
   }
-  return {render,gesture,serve,press,cancelPress,reset,flip,makeGrip:()=>grips[0].clone(),get transferring(){return mode==='serve'&&transferring}}
+  // Shelf stock: the hand model merged per material, in the model's own frame (no hand tilt).
+  const stockParts=new WeakMap();
+  function stock(it){
+    if(stockParts.has(it))return stockParts.get(it);
+    const {p}=build(it,false,true),own=new T.Matrix4(),byMaterial=new Map();
+    p.updateMatrixWorld(true);own.copy(p.matrixWorld).invert();
+    p.traverse(o=>{
+      if(!o.isMesh)return;
+      const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+      g.applyMatrix4(new T.Matrix4().multiplyMatrices(own,o.matrixWorld));
+      if(!byMaterial.has(o.material))byMaterial.set(o.material,[]);
+      byMaterial.get(o.material).push(g)
+    });
+    const box=new T.Box3(),parts=[...byMaterial].map(([material,list])=>{
+      const geometry=new T.BufferGeometry();
+      for(const name of ['position','normal','uv']){
+        const all=new Float32Array(list.reduce((n,g)=>n+g.attributes[name].array.length,0));
+        let at=0;for(const g of list){all.set(g.attributes[name].array,at);at+=g.attributes[name].array.length}
+        geometry.setAttribute(name,new T.BufferAttribute(all,name==='uv'?2:3))
+      }
+      list.forEach(g=>g.dispose());geometry.computeBoundingBox();box.union(geometry.boundingBox);
+      return {geometry,material}
+    });
+    const entry={parts,box};stockParts.set(it,entry);return entry
+  }
+  // Hand rig and screen pass, for the loader's shader warm-up.
+  function compile(run){run(arms,lens);run(pass,screen)}
+  return {render,renderScene,stock,compile,gesture,serve,press,cancelPress,reset,flip,makeGrip:()=>grips[0].clone(),get transferring(){return mode==='serve'&&transferring}}
 }

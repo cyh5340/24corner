@@ -18,6 +18,7 @@ body.title-screen{--menu:clamp(392px,34vw,510px)}
 .title-screen #modes .menu-b:hover{background:#ffffff18;border-color:var(--bright)}
 .title-screen #modes .menu-b small{font-weight:500;color:var(--muted)}
 .title-screen #modes .menu-b em{font-family:Arial,sans-serif;font-weight:700;letter-spacing:.035em;font-variant-numeric:tabular-nums}
+.title-screen #modes .row:has(.featured){grid-template-columns:minmax(0,1fr)}
 .title-screen #modes .menu-b.featured{background:var(--teal);border-color:#ffffff30}
 .title-screen #modes .featured small{color:white}
 #modes .menu-b.walk-entry,.title-screen #modes .menu-b.walk-entry{background:linear-gradient(110deg,#fff0bf,var(--accent));color:#152728;flex-direction:row;align-items:center;justify-content:start;gap:12px;margin-top:17px;padding:11px 16px;border:1px solid #fff5;box-shadow:0 4px 0 #0003;min-height:64px;border-radius:14px}

@@ -14,21 +14,48 @@ function createStreetProps({T,R,scene,replace,tex,rbox}){
   glow(0x34445e,1,60,12,0,5,16);                   // buildings across the lane
   glow(0xffffff,2,12,.4,0,3.3,0,PI/2);             // arcade strip light
   for(const x of [-9,0,9])glow(0xffcf8a,7,.7,.3,x,4.5,7,PI/2);
+  // Window mullions, strip lighting and lit apartments break up reflections
+  // on curved panels. Only the baked cubemap is used in play.
+  for(let x=-7;x<=7;x+=2)glow(0x324342,1,.095,2.6,x,1.6,-6.97);
+  glow(0x088c75,1.2,16,.31,0,2.65,-6.96);
+  glow(0xffbf4d,1.55,16,.064,0,2.48,-6.96);
+  for(let i=0;i<15;i++)for(let j=0;j<3;j++){
+    if((i*7+j*3)%5<2)continue;
+    glow((i+j)%3?0xffdead:0xcce4e9,1.45,1.42,1.04,-21+i*3,1.9+j*3,15.96)
+  }
   const pm=new T.PMREMGenerator(R),env=pm.fromScene(sky,.035).texture;pm.dispose();
+  for(const light of sky.children){light.geometry.dispose();light.material.dispose()}
 
   const phys=o=>new T.MeshPhysicalMaterial({envMap:env,envMapIntensity:.85,...o});
   const paints={},paint=c=>paints[c]??=phys({color:c,roughness:.34,metalness:.2,clearcoat:1,clearcoatRoughness:.05});
+  const vinyl=tex(128,128,(c,w,h)=>{
+    c.fillStyle='#868686';c.fillRect(0,0,w,h);
+    for(let i=0;i<2048;i++){
+      c.fillStyle=i%2?'#dddddd85':'#2a2a2a75';c.fillRect((i*73)%w,(i*37+Math.floor(i/w)*17)%h,1.5,1)
+    }
+  });
+  vinyl.wrapS=vinyl.wrapT=T.RepeatWrapping;vinyl.repeat.set(3,3);
+  const lensMap=tex(128,64,(c,w,h)=>{
+    const ramp=c.createLinearGradient(0,0,0,h);
+    ramp.addColorStop(0,'#aaa');ramp.addColorStop(.4,'#fff');ramp.addColorStop(1,'#777');
+    c.fillStyle=ramp;c.fillRect(0,0,w,h);
+    for(let x=0;x<w;x+=5){c.fillStyle='#20283638';c.fillRect(x,0,2,h);c.fillStyle='#ffffff58';c.fillRect(x+2,0,1,h)}
+    for(let y=0;y<h;y+=8){c.fillStyle='#32394533';c.fillRect(0,y,w,1)}
+  });
+  const lens=(color,power)=>phys({color,map:lensMap,emissive:color,emissiveMap:lensMap,emissiveIntensity:power,
+    clearcoat:1,clearcoatRoughness:.09,roughness:.33,metalness:.14});
   const M={
     rubber:phys({color:0x161616,roughness:.9,envMapIntensity:.2}),
     plastic:phys({color:0x1d1e20,roughness:.62,envMapIntensity:.4}),
     engine:phys({color:0x45474a,roughness:.5,metalness:.7}),
     alloy:phys({color:0xa3a8ad,roughness:.26,metalness:1}),
     chrome:phys({color:0xe3e5e7,roughness:.1,metalness:1}),
-    seat:phys({color:0x1a1a1c,roughness:.48,clearcoat:.3,clearcoatRoughness:.45}),
+    seat:phys({color:0x1a1a1c,roughness:.5,clearcoat:.26,clearcoatRoughness:.45,bumpMap:vinyl,bumpScale:.0006}),
     glass:phys({color:0x1c262d,roughness:.03,metalness:.5,clearcoat:1,clearcoatRoughness:0,envMapIntensity:1.6}),
-    lamp:new T.MeshBasicMaterial({color:0xfff3d8}),
-    tail:new T.MeshBasicMaterial({color:0xb0101a}),
-    amber:new T.MeshBasicMaterial({color:0xff9d1c})
+    lamp:lens(0xfff3d8,.83),
+    reflector:lens(0xd6dcd8,.12),
+    tail:lens(0xb0101a,.36),
+    amber:lens(0xf6951c,.15)
   };
   const sphere=new T.SphereGeometry(1,24,16);
 
@@ -125,8 +152,8 @@ function createStreetProps({T,R,scene,replace,tex,rbox}){
       oval(s,M.plastic,.4,1.3,.275*z,.022,.042,.07);
       oval(s,M.amber,.61,.9,.18*z,.015,.02,.04)
     }
-    oval(s,M.lamp,.58,1.04,0,.018,.04,.11);
-    oval(s,M.lamp,.655,.74,0,.015,.05,.09);
+    oval(s,M.reflector,.58,1.04,0,.018,.04,.11);
+    oval(s,M.reflector,.655,.74,0,.015,.05,.09);
     add(s,rbox(.04,.05,.24,.015),M.tail,-.94,.62,0);
     for(const z of [-1,1])rod(s,[-.45,.74,.165*z],[-.83,.73,.14*z],.013,M.alloy);
     const plate=add(s,new T.PlaneGeometry(.2,.1),new T.MeshPhongMaterial({map:plateTex(plateText()),shininess:30}),-.925,.46,0);
@@ -258,28 +285,146 @@ function createStreetProps({T,R,scene,replace,tex,rbox}){
   // Counter-side mints and gum: printed cartons instead of solid blocks. Generic designs, no brands.
   const candy=[['薄荷','MINT','#2f9e7a','#fff'],['喉糖','HERBAL','#b3262c','#ffd75e'],['口香糖','GUM','#2457a6','#fff'],['軟糖','GUMMY','#e8649a','#fff'],
     ['黑糖','BROWN SUGAR','#5a3420','#f3d2a0'],['無糖','XYLITOL','#f2f2ee','#16877a'],['檸檬','LEMON','#f4cf2a','#5a4300'],['咖啡糖','COFFEE','#2a211c','#e9c38f']];
+  // Rounding the box moves the edge loops inward. Re-project the UVs from the
+  // final vertices so print stays square, including the folded side panels.
+  function printedCase(w,h,d,r,faces){
+    const geo=rbox(w,h,d,r).clone(),p=geo.attributes.position,uv=geo.attributes.uv;
+    for(let i=0;i<p.count;i++){
+      const side=Math.floor(i*6/p.count);
+      const x=p.getX(i)/w,y=p.getY(i)/h,z=p.getZ(i)/d;
+      const [u,v]=[[-z,y],[z,y],[x,-z],[x,z],[x,y],[-x,y]][side];
+      const [left,top,width,height]=faces[side];
+      uv.setXY(i,left+(.5+u)*width,1-top-(.5-v)*height)
+    }
+    geo.clearGroups();return geo
+  }
+  const carton=printedCase(.05,.08,.11,.003,[
+    [0,0,1,.675],[0,0,1,.675],[0,.68,1,.32],[0,.68,1,.32],
+    [.016,.05,.065,.6],[.92,.05,.065,.6]
+  ]);
   const packMats=[];
   function pack({i}){
     const [zh,en,bg,ink]=candy[i%candy.length];
-    packMats[i]??=[new T.MeshPhongMaterial({shininess:60,map:tex(96,72,(g,w,h)=>{
-      g.fillStyle=bg;g.fillRect(0,0,w,h);g.fillStyle=ink;g.textAlign='center';
-      g.font='900 17px "Noto Sans TC",sans-serif';g.fillText(zh,w/2,32);
-      g.font='bold 11px Arial';g.fillText(en,w/2,50);g.fillRect(10,58,w-20,3)
-    })}),...Array(5).fill(new T.MeshPhongMaterial({color:bg,shininess:60}))];
-    return new T.Mesh(rbox(.05,.08,.11,.006),packMats[i])
-  }
-  // Countertop microwave: steel case, smoked door with a perforated screen, keypad on the left.
-  function microwave(f,o){
-    const front=new T.MeshPhongMaterial({shininess:50,map:tex(256,148,(g,w,h)=>{
-      g.fillStyle='#2b2e33';g.fillRect(0,0,w,h);
-      g.fillStyle='#14161a';g.fillRect(66,10,180,128);
-      g.fillStyle='#3a3d42';for(let y=16;y<134;y+=4)for(let x=72;x<240;x+=4)g.fillRect(x,y,1.5,1.5);
-      g.fillStyle='#0d1f12';g.fillRect(10,14,46,20);g.fillStyle='#62f28a';g.font='bold 14px monospace';g.fillText('0:30',15,29);
-      for(let r=0;r<4;r++)for(let k=0;k<3;k++){g.fillStyle='#4a4e55';g.fillRect(10+k*16,46+r*16,12,11)}
-      g.fillStyle='#b8bcc2';g.fillRect(10,116,46,14)
+    packMats[i]??=phys({roughness:.37,clearcoat:.25,clearcoatRoughness:.23,map:tex(288,312,(g,w,h)=>{
+      g.fillStyle=bg;g.fillRect(0,0,w,h);
+      const gloss=g.createLinearGradient(5,0,65,208);
+      for(const [t,c] of [[0,'#fff4'],[.21,'#fff0'],[.49,'#15202e35'],[.53,'#fff2'],[1,'#12182950']])gloss.addColorStop(t,c);
+      g.fillStyle=gloss;g.fillRect(0,0,w,211);
+      g.fillStyle='#ffffff26';g.beginPath();g.moveTo(0,134);g.quadraticCurveTo(164,66,288,78);g.lineTo(288,89);g.quadraticCurveTo(156,83,0,176);g.fill();
+      g.textAlign='center';g.fillStyle=ink;g.font='bold 13px Arial';g.fillText('C O R N E R   ·   2 4',144,28);
+      g.save();g.translate(144,104);g.rotate(-.095);
+      g.font='900 italic 61px "Microsoft JhengHei",sans-serif';g.fillStyle='#0b243b52';g.fillText(zh,2,8,209);
+      g.fillStyle=ink;g.fillText(zh,0,5,209);g.font='italic 900 24px Arial';g.fillText(en,0,34,199);g.restore();
+      for(const x of [5,9,14,272,277,282]){g.fillStyle='#ffffff46';g.fillRect(x,2,1,204)}
+      g.fillStyle=ink;g.font='bold 14px Arial';g.fillText('NET WT.  24 g',149,191);
+      // The folded lid faces the player more often than the front when looking down.
+      g.fillStyle='#0d162c3b';g.fillRect(0,211,w,5);g.fillRect(3,301,w-6,2);
+      g.fillStyle=ink;g.font='bold 22px "Microsoft JhengHei",sans-serif';g.fillText(zh,99,247);
+      g.font='bold 17px Arial';g.fillText(en,99,273,145);
+      g.fillStyle='#fffcf3';g.fillRect(194,226,82,60);g.fillStyle='#191b20';
+      for(let x=200;x<269;x+=3+(x+i)%3)g.fillRect(x,230,1+(x*i)%3,39);
+      g.font='10px monospace';g.fillText('2401730'+i,235,281)
     })});
-    const steel=new T.MeshPhongMaterial({color:0x8d9297,shininess:70,specular:0x555555});
-    replace(o,'material',[front,steel,steel,steel,steel,steel])
+    return new T.Mesh(carton,packMats[i])
+  }
+  // Brushed casing and fascia share a single draw. The hot window remains a
+  // separate mesh so the register can turn on the lamp during a heating cycle.
+  function microwave(f,o){
+    const finish=tex(620,720,(g,w,h)=>{
+      const metal=g.createLinearGradient(0,0,w,60);
+      for(const [t,c] of [[0,'#939797'],[.14,'#c6cbca'],[.32,'#969c9c'],[.71,'#babfbe'],[1,'#888f91']])metal.addColorStop(t,c);
+      g.fillStyle=metal;g.fillRect(0,0,w,h);
+      for(let y=0;y<h;y++){
+        g.fillStyle=y%3?'#fffee51b':'#020d1825';g.fillRect(0,y,w,Math.sin(y*7)*.35+.55);
+      }
+      for(let n=0;n<22;n++){
+        g.fillStyle='#e3e5de';g.fillRect(38+n*10,453,5,64);
+        g.fillStyle='#384042';g.fillRect(38+n*10,452,5,63)
+      }
+      const slot=(x,y,sx,sy,c,r=5)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,sx,sy,r);g.fill()};
+      slot(8,9,127,340,'#26292d');slot(141,9,471,339,'#191c20');
+      slot(147,15,459,327,'#484e53');slot(149,17,455,323,'#23272b');
+      slot(168,58,384,245,'#121317',13);
+      slot(20,27,103,44,'#10191b');
+      g.fillStyle='#93f8ca';g.font='bold 35px monospace';g.textAlign='center';g.fillText('0:00',71,61);
+      for(let i=0;i<12;i++){
+        const x=18+i%3*36,y=96+Math.floor(i/3)*43;
+        slot(x,y+2,33,39,'#101216');slot(x,y,33,38,i===11?'#337568':i===9?'#8d473c':'#51565b');
+        g.fillStyle='#f6f6ec';g.font='bold 19px Arial';g.fillText('123456789×0▶'[i],x+16,y+26)
+      }
+      g.fillStyle='#e7e8e6';g.font='bold 13px Arial';g.fillText('PRO   /   1500 W',72,289);
+      slot(20,304,103,27,'#b4b9b7');g.fillStyle='#303736';g.font='bold 13px Arial';g.fillText('OPEN',72,322);
+      g.fillStyle='#d0d5d6';g.font='bold 14px Arial';g.fillText('COMMERCIAL MICROWAVE',364,329)
+    });
+    const blank=[.5,.52,.49,.46],side=[0,.51,1,.48];
+    replace(o,'geometry',printedCase(.56,.36,.62,.009,[[0,0,1,.5],side,blank,blank,side,side]));
+    replace(o,'material',phys({map:finish,roughness:.37,metalness:.32}));
+    const handle=new T.Group();handle.visible=false;o.add(handle);replace(handle,'visible',true);
+    for(const y of [-.118,.118])add(handle,rbox(.051,.022,.023,.004),M.plastic,.303,y,.15);
+    add(handle,rbox(.026,.261,.024,.008),M.alloy,.329,0,.15)
+  }
+  function microwaveWindow(f,o){
+    const screen=tex(432,264,(g,w,h)=>{
+      g.fillStyle='#101719';g.fillRect(0,0,w,h);
+      g.fillStyle='#657073';
+      for(let y=6;y<h-4;y+=5)for(let x=6+y%2*2;x<w-4;x+=5)g.fillRect(x,y,2.6,2.6);
+      const pane=g.createLinearGradient(0,0,230,380);
+      for(const [t,c] of [[0,'#d1e0e533'],[.24,'#c0d8ec11'],[.25,'#090f150a'],[1,'#070d1550']])pane.addColorStop(t,c);
+      g.fillStyle=pane;g.fillRect(0,0,w,h)
+    });
+    const panel=[0,0,1,1];
+    replace(o,'geometry',printedCase(.03,.22,.36,.006,Array(6).fill(panel)));
+    replace(o,'material',phys({map:screen,roughness:.18,clearcoat:.6,clearcoatRoughness:.12,
+      emissive:0xffb347,emissiveMap:screen,emissiveIntensity:o.material.emissiveIntensity}))
+  }
+
+  // Commercial bean-to-cup machine. The dispenser recess is open geometry,
+  // allowing the spouts and the drip tray to read from either end of the till.
+  function coffeeMachine(){
+    const root=new T.Group(),enamel=phys({color:0x232629,roughness:.32,metalness:.18}),
+      brushed=phys({color:0xb7bbbc,roughness:.32,metalness:.69});
+    const block=(x,y,z,w,h,d,mat,r=.005)=>add(root,rbox(w,h,d,r),mat,x,y,z);
+    block(-.083,0,0,.392,.712,.495,enamel,.017);
+    block(.19,.187,0,.182,.335,.498,enamel,.012);
+    block(.19,-.315,0,.2,.087,.493,M.plastic,.008);
+    for(const s of [-1,1]){
+      block(.162,-.124,.222*s,.11,.304,.04,brushed,.008);
+      block(.284,.185,.231*s,.009,.308,.012,brushed,.003);
+      block(.075,.352,.107*s,.28,.013,.196,M.plastic);
+      add(root,new T.CylinderGeometry(.012,.014,.049,16),M.chrome,.224,-.048,.023*s)
+    }
+    block(.212,.002,0,.11,.053,.119,brushed,.008);
+    const controls=tex(512,336,(g,w,h)=>{
+      g.fillStyle='#101515';g.fillRect(0,0,w,h);
+      const screen=g.createLinearGradient(20,40,372,255);
+      screen.addColorStop(0,'#284840');screen.addColorStop(1,'#132321');
+      g.fillStyle=screen;g.fillRect(47,50,418,213);
+      g.textAlign='center';g.fillStyle='#ecd8b6';g.font='bold 20px Arial';g.fillText('C O R N E R   /   C O F F E E',256,32);
+      for(const [x,color,zh,en] of [[158,'#573424','美式','AMERICANO'],[354,'#cc9461','拿鐵','CAFFÈ LATTE']]){
+        g.fillStyle='#0b1a18';g.beginPath();g.roundRect(x-84,69,164,176,7);g.fill();
+        g.strokeStyle='#ebede4';g.lineWidth=9;g.beginPath();g.arc(x+43,128,13,0,7);g.stroke();
+        const glaze=g.createRadialGradient(x-10,113,10,x,129,50);
+        glaze.addColorStop(0,'#fff');glaze.addColorStop(.8,'#b9bdb7');glaze.addColorStop(1,'#fff');
+        g.fillStyle=glaze;g.beginPath();g.arc(x,128,47,0,7);g.fill();
+        g.fillStyle=color;g.beginPath();g.arc(x,128,37,0,7);g.fill();
+        g.strokeStyle='#e7b772';g.lineWidth=3;g.stroke();
+        if(x>200)for(let i=0;i<4;i++){
+          g.strokeStyle='#fff7d8';g.lineWidth=4;g.beginPath();g.arc(x,118+i*3,23-4*i,.31,2.84);g.stroke()
+        }
+        g.fillStyle='#f5eddc';g.font='bold 23px "Microsoft JhengHei",sans-serif';g.fillText(zh,x,207);
+        g.font='bold 13px Arial';g.fillText(en,x,228)
+      }
+      g.fillStyle='#546862';g.fillRect(255,71,2,170);
+      g.fillStyle='#95ebba';g.beginPath();g.arc(182,294,5,0,7);g.fill();
+      g.font='bold 15px Arial';g.fillText('READY   •   93 °C',266,300)
+    });
+    add(root,new T.PlaneGeometry(.427,.28),new T.MeshBasicMaterial({map:controls}),.2825,.189,0).rotation.y=PI/2;
+    const drip=tex(256,112,(g,w,h)=>{
+      g.fillStyle='#8e9494';g.fillRect(0,0,w,h);
+      for(let x=9;x<249;x+=8){g.fillStyle='#e5e5e2';g.fillRect(x+1,10,4,93);g.fillStyle='#101617';g.fillRect(x,10,4,92)}
+    });
+    add(root,new T.PlaneGeometry(.39,.164),phys({map:drip,metalness:.52,roughness:.34}),.205,-.27,0).rotation.set(-PI/2,PI/2,0,'YXZ');
+    return root
   }
 
   // Disposable lighter: tinted plastic body, steel hood, flint wheel. Wide face to the customer.
@@ -313,10 +458,26 @@ function createStreetProps({T,R,scene,replace,tex,rbox}){
   };
   const skin=kind=>(f,o)=>{replace(o,'material',skins[kind](o))};
 
-  const build={scooter,car,flatbed,garbage,pot,crate,pack,microwave,lighter,stone:skin('stone'),soilbox:skin('soilbox'),bark:skin('bark'),rings:skin('rings')};
+  const build={scooter,car,flatbed,garbage,pot,crate,pack,microwave,microwaveWindow,coffeeMachine,lighter,stone:skin('stone'),soilbox:skin('soilbox'),bark:skin('bark'),rings:skin('rings')};
+  // Arrivals are created after the initial scene pass. Reuse the same meshes
+  // and materials for each paint colour without retaining departed riders.
+  const bikes=new Map(),mounted=new WeakMap();
+  function scooterView(group,on){
+    let detail=mounted.get(group);
+    if(!detail){
+      if(!on)return;
+      const spec=group.userData.fp;
+      if(!bikes.has(spec.c))bikes.set(spec.c,scooter(spec));
+      detail=bikes.get(spec.c).clone();
+      mounted.set(group,detail);group.add(detail)
+    }
+    if(detail.visible===on&&group.children[0].visible!==on)return;
+    for(const child of group.children)child.visible=child===detail?on:!on
+  }
   const tagged=[];scene.traverse(o=>{if(o.userData.fp)tagged.push(o)});
   for(const o of tagged){
     const f=o.userData.fp,kind=f.kind??f;
+    if(kind==='scooter')continue;
     if(kind==='hide'){replace(o,'visible',false);continue}
     if(kind==='show'){replace(o,'visible',true);continue}
     const real=build[kind](f,o);
@@ -328,4 +489,5 @@ function createStreetProps({T,R,scene,replace,tex,rbox}){
       for(const c of o.children)replace(c,'visible',false);o.add(real)
     }
   }
+  return scooterView
 }

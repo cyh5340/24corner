@@ -196,6 +196,18 @@ const makeStoreActor=(()=>{
     glance:[-.29,.96,0,1],awkward:[.82,.65,0,.92],ignore:[-.54,-.23,.58,0],
     stern:[-.36,-.19,.51,0],refuse:[-.56,-.15,.63,.16],alarm:[-.68,.15,.9,0]
   };
+  // The portrait captures already contain detailed pores and hair. Curve their
+  // support around the temples, crown and jaw so those details receive changing
+  // light as the wearer moves past the freezers or through the front door.
+  const portraitSurface=new T.PlaneGeometry(1,1,64,88);
+  const vertex=portraitSurface.attributes.position;
+  for(let i=0;i<vertex.count;i++){
+    const x=vertex.getX(i),y=vertex.getY(i);
+    vertex.setZ(i,-.71*x*x-.42*(y-.032)**2-.51*Math.max(0,-y-.15)**2)
+  }
+  portraitSurface.computeVertexNormals();
+  const skullVolume=new T.SphereGeometry(1,14,10);
+  const occluder=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false});
   function addViews(bone,head,id,late){
     const pos=V(),eye=V(),forward=V(),scale=V(),rotation=new T.Quaternion();
     const [sheet,top,bottom,cols,anchors]=frames[id];
@@ -216,7 +228,14 @@ const makeStoreActor=(()=>{
     }
     geo.computeVertexNormals();geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     const neck=new T.Mesh(geo,new T.MeshLambertMaterial({color:tone,emissive:new T.Color(tone).multiplyScalar(.405),vertexColors:true}));
+    neck.receiveShadow=true;
     if(late!==5)bone.add(neck);
+    // A camera-facing portrait would cast a paper-thin shadow. A skull locked
+    // to the neck gives the collar and shoulders a stable silhouette instead.
+    const shadow=new T.Mesh(skullVolume,occluder);
+    shadow.scale.set(h*.36,h*.445,h*.426);
+    shadow.position.set(0,h*.34,.002);shadow.castShadow=true;
+    bone.add(shadow);
     const collar=new T.Mesh(new T.LatheGeometry([[1.04,-.109],[1.31,-.078],[1.3,-.066],[1.23,-.054],[1.19,-.051],[1.11,-.052],[1.05,-.058]].map(([r,y])=>new T.Vector2(radius*r,y)),48),
       new T.MeshPhongMaterial({color:[0x929eb3,0x383639,0x28322f,0x893e33,0x591226,0x241e1c][late]??0xb5aea2,emissive:late>=0?0x090706:0x2c2721,side:T.DoubleSide,shininess:4}));
     const rim=collar.geometry.attributes.position;
@@ -230,16 +249,19 @@ const makeStoreActor=(()=>{
       collar.scale.y=1.44;collar.position.y=.051
     }
     collar.scale.z=1.10;collar.position.z=.001;if(late!==0&&late!==5)bone.add(collar);
-    const mat=new T.MeshLambertMaterial({map,transparent:true,alphaTest:.27,emissiveMap:map,emissive:0x838383,color:0xb0b0b0});
+    const mat=new T.MeshPhongMaterial({map,transparent:true,alphaTest:.27,emissiveMap:map,
+      emissive:0x747170,color:0xbababa,specular:0x080707,shininess:22});
     const expression=new T.Vector4(0,0,0,0),eyes=new T.Vector4(),lips=new T.Vector4();
     bone.userData.expression=expression;
+    const gaze=bone.userData.gaze=new T.Vector3();
     // Displace cheeks, lips and brows on a subdivided facial surface. Both
     // the albedo and emissive layers follow the same vertices.
     mat.onBeforeCompile=shader=>{
       shader.uniforms.reaction={value:expression};
       shader.uniforms.eyes={value:eyes};
       shader.uniforms.lips={value:lips};
-      shader.vertexShader='uniform vec4 reaction,eyes,lips; varying float edge;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      shader.uniforms.eyeMotion={value:gaze};
+      shader.vertexShader='uniform vec4 reaction,eyes,lips;uniform vec3 eyeMotion;varying float edge;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         edge=uv.y;transformed.x*=.81+.19*smoothstep(.0,.15,uv.y);
         transformed.z-=.097*(1.-smoothstep(.024,.19,edge));
@@ -256,15 +278,22 @@ const makeStoreActor=(()=>{
           float smile=reaction.x+reaction.w*sign(q.x)*.31;
           float lift=(.112*corner+.042*cheek)*smile;
           lift+=brow*(reaction.y*.118+side*reaction.w*.066-reaction.z*(.058-.322*side*e.x));
-          lift+=lid*e.y*(.32*max(reaction.x,0.)+.19*reaction.z-.18*reaction.y);
+          float squint=.32*max(reaction.x,0.)+.19*reaction.z-.18*reaction.y;
+          float closeLid=eyeMotion.z*(1.-smoothstep(.105,.236,abs(e.x)));
+          lift+=mix(lid*e.y*squint,(e.y-.028)*(1.-smoothstep(.078,.175,abs(e.y))),closeLid);
+          float iris=exp(-e.x*e.x*75.-e.y*e.y*180.)*(1.-closeLid);
+          transformed.xy+=lips.z*iris*eyeMotion.xy;
           transformed.y+=lift*lips.z;
           transformed.x+=(q.x*corner*.103*max(0.,smile)-brow*side*reaction.z*.045)*lips.z;
-          transformed.z+=lips.z*(.065*cheek*smile+.041*brow*reaction.z+.095*exp(-q.x*q.x*16.-pow(abs(q.y+.43)*4.,2.)));
+          float nose=exp(-q.x*q.x*22.-pow(abs(q.y+.43)*3.6,2.));
+          transformed.z+=lips.z*(.065*cheek*smile+.041*brow*reaction.z+.12*nose-.023*lid);
+          vNormal=normalize(vNormal+normalMatrix*vec3(1.25*q.x*nose,-.83*(q.y+.43)*nose,0.));
         }`);
       shader.fragmentShader='varying float edge;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',
         '#include <alphatest_fragment>\nif(edge<.048)discard; diffuseColor.a=smoothstep(.05,.162,edge)*smoothstep(.27,.73,diffuseColor.a);');
     };
-    const plane=new T.Mesh(new T.PlaneGeometry(1,1,56,68),mat);
+    const plane=new T.Mesh(portraitSurface,mat);
+    plane.receiveShadow=true;
     bone.add(plane);
     plane.frustumCulled=false;
     
@@ -428,7 +457,49 @@ const makeStoreActor=(()=>{
     [.043,.004],[.045,.025],[.046,.031],[.041,.034],[.034,.04]].map(a=>new T.Vector2(...a)),32);
 
   // Decode the two body textures once, before a walker first comes into view.
-  const loaded=new Map(),load=src=>loaded.get(src)||loaded.set(src,new T.TextureLoader().load(src)).get(src); // one texture per image, shared by every officer
+  const loaded=new Map(),load=src=>{
+    if(!loaded.has(src)){
+      const map=loader.load(src);map.anisotropy=4;
+      loaded.set(src,map)
+    }
+    return loaded.get(src)
+  };
+  // A shared mipmapped weave keeps the fine fibres from flickering at a distance.
+  // Sample in the unposed garment so it bends with the elbow and never swims.
+  const weave=(()=>{
+    const size=128,bytes=new Uint8Array(size*size*4);
+    let seed=7821;
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      seed=Math.imul(seed,1664525)+1013904223>>>0;
+      const fibre=(x+y*2)%8,thread=(x*2-y+size)%4;
+      const value=128+39*Math.cos(fibre*Math.PI/4)+17*Math.cos(thread*Math.PI/2)+64*(seed/4294967296-.5);
+      const i=(y*size+x)*4;
+      bytes[i]=bytes[i+1]=bytes[i+2]=value;bytes[i+3]=255
+    }
+    const t=new T.DataTexture(bytes,size,size);
+    t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;
+    t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;t.needsUpdate=true;
+    return t
+  })();
+  function fabricFinish(shader,coverage){
+    shader.uniforms.clothGrain={value:weave};
+    shader.vertexShader='varying vec3 garment;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\ngarment=position;');
+    shader.fragmentShader='uniform sampler2D clothGrain;varying vec3 garment;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec2 threadUV=vec2(garment.x+garment.z*.72,garment.y+garment.z*.36);
+      float fibres=texture2D(clothGrain,threadUV*12.).r-.5;
+      float coverage=${coverage};
+      float neckShade=exp(-dot(garment.xz,garment.xz)*83.)*smoothstep(1.32,1.47,garment.y);
+      float underHem=exp(-pow(abs(garment.y-.903)*49.,2.))*(1.-smoothstep(.14,.24,abs(garment.x)));
+      diffuseColor.rgb*=1.+coverage*(fibres*.38-.22*neckShade-.15*underHem);
+    `).replace('#include <output_fragment>',`
+      // Brushed fibres catch a faint broad highlight at grazing angles.
+      float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+      outgoingLight+=coverage*grazing*grazing*(.035*diffuseColor.rgb+.022*reflectedLight.directDiffuse);
+      #include <output_fragment>
+    `)
+  }
   const wardrobe={};
   for(const name of ['shopper','denim']){
     const data=storeCast[name],map=load(data.texture);
@@ -539,7 +610,7 @@ const makeStoreActor=(()=>{
         vec3 back=texture2D(knit,vec2(.25-.5*u,.5-.5*v)).rgb;
         vec3 yarn=mix(back,front,smoothstep(-.076,.02,z));
         yarn=mix(yarn,vec3(.37,.067,.127),smoothstep(.28,.50,yarn.g));
-        diffuseColor.rgb=${look===4?'yarn':'vec3(.104,.094,.123)*(.79+.21*sin(410.*x)*sin(410.*x)+.055*cos(y*118.))'};
+        diffuseColor.rgb=${look===4?'yarn':'vec3(.104,.094,.123)*(.9+.055*cos(y*118.))'};
         if(${look===5?'true':'false'} && clothPoint.w<.5 && (y>1.451 || (y>1.366+10.6*x*x && z>-.012))){
           diffuseColor.rgb=vec3(.833,.62,.488)*(1.03+.105*smoothstep(1.38,1.46,y)-.17*smoothstep(1.48,1.53,y));
           float chain=abs(y-(1.408+6.8*x*x));
@@ -550,6 +621,7 @@ const makeStoreActor=(()=>{
           if(y<${look===4?'.194':'.286'})diffuseColor.rgb=vec3(.087,.075,.074)*(.93+.07*sin(y*154.));
         }
       `).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*.21;');
+      fabricFinish(shader,look===4?'1.':'1.-smoothstep(1.34,1.39,clothPoint.y)');
     };
     partyMats.set(look,m);return m;
   }
@@ -643,8 +715,21 @@ const makeStoreActor=(()=>{
         }else if(look==0.)diffuseColor.rgb*=y>.12?vec3(.54,.57,.64):vec3(.28,.23,.21);
         else if(look==3.&&y<.136)diffuseColor.rgb=mix(vec3(.56,.515,.44),diffuseColor.rgb,.5);
       `).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*.18;');
+      fabricFinish(shader,'(arm && y<1.204 || shorts && y<.534) ? 0. : 1.');
     };
     partyMats.set(look,m);return m
+  }
+  // Refit normals after changing the shape of a shoulder, waist or sleeve.
+  // The reconstructed mesh duplicates vertices at its texture island edges.
+  function garmentNormals(geo,seams){
+    geo.computeVertexNormals();
+    const normal=geo.attributes.normal,tmp=V(),sum=V();
+    for(const group of seams){
+      sum.set(0,0,0);
+      for(const i of group)sum.add(tmp.fromBufferAttribute(normal,i));
+      sum.normalize();
+      for(const i of group)normal.setXYZ(i,sum.x,sum.y,sum.z)
+    }
   }
   function asset(name,owner){
     const variant=owner?'stroller':name;
@@ -696,16 +781,14 @@ const makeStoreActor=(()=>{
     }
     geo.setAttribute('skinIndex',new T.BufferAttribute(ids,4));
     geo.setAttribute('skinWeight',new T.BufferAttribute(weights,4));
-    geo.computeVertexNormals();
-    // Texture atlas islands share the same surface normal along their edges.
-    const sums=new Map(),keys=[],normal=geo.attributes.normal;
+    const groups=new Map();
     for(let i=0;i<n;i++){
       const key=[p.getX(i),p.getY(i),p.getZ(i)].map(v=>Math.round(v*1e5)).join(',');
-      keys.push(key);
-      if(!sums.has(key))sums.set(key,V());
-      sums.get(key).add(V().fromBufferAttribute(normal,i))
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(i)
     }
-    keys.forEach((key,i)=>normal.setXYZ(i,...sums.get(key).normalize().toArray()));
+    const seams=[...groups.values()].filter(group=>group.length>1);
+    garmentNormals(geo,seams);
     const {map,front}=wardrobe[name];
     const mat=new T.MeshPhongMaterial({map,shininess:7,specular:0x111111,emissive:0x090909,side:T.DoubleSide});
     // Recover small fabric details on the front using the original reference.
@@ -731,7 +814,8 @@ const makeStoreActor=(()=>{
       `).replace('#include <emissivemap_fragment>',`
         #include <emissivemap_fragment>
         totalEmissiveRadiance+=diffuseColor.rgb*(.18+.16*smoothstep(.82,.90,portrait.y)*portrait.z);
-      `)
+      `);
+      fabricFinish(shader,'smoothstep(.108,.162,garment.y)');
     };
     mat.customProgramCacheKey=()=>name;
     const outfits=[[1,1,1],[.46,.62,.83],[1.12,.62,.51],[.48,.51,.55],[.48,.8,.68],[.19,.89,.85]].map(rgb=>{
@@ -739,7 +823,7 @@ const makeStoreActor=(()=>{
       m.onBeforeCompile=mat.onBeforeCompile;m.customProgramCacheKey=mat.customProgramCacheKey;
       return m
     });
-    cache.set(variant,{geo,outfits,head:portraitHead(front,denim)});return cache.get(variant)
+    cache.set(variant,{geo,seams,outfits,head:portraitHead(front,denim)});return cache.get(variant)
   }
   const sample=(clip,t,i)=>{
     const u=(t%1)*clip.length,j=Math.floor(u);
@@ -982,7 +1066,6 @@ const makeStoreActor=(()=>{
       shader.fragmentShader='varying vec3 suit;uniform sampler2D lettering;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         #include <map_fragment>
         float x=abs(suit.x), y=suit.y, z=suit.z;
-        float weave=.93+.04*sin(y*1300.)+.03*sin(x*1550.);
         float fold=clamp(dot(diffuseColor.rgb,vec3(.34)),.0,.72);
         vec3 dye=vec3(.083,.124,.188)*(.73+fold*1.13);
         if(y<1.008 && x<.277){
@@ -1006,14 +1089,15 @@ const makeStoreActor=(()=>{
           float ink=texture2D(lettering,uvPatch).a;
           dye=mix(dye,vec3(.85,.89,.91)*(.86+.45*fold),ink);
         }
-        diffuseColor.rgb=dye*weave;
-      `).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*.28;')
+        diffuseColor.rgb=dye*.93;
+      `).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*.28;');
+      fabricFinish(shader,'smoothstep(.138,.162,garment.y)');
     };
     return m
   }
   return function(name,owner,style=0,uniform=false,identity=name==='denim'?1:0,late=-1){
     const officer=identity===10,smoking=identity>=8&&!officer&&late<0,key=late<0?identity:'late'+late;
-    const denim=name==='denim',{geo,outfits,head}=asset(name,owner);
+    const denim=name==='denim',{geo,seams,outfits,head}=asset(name,owner);
     const mat=officer?policeCloth(outfits[0].map):late<0?outfits[uniform?5:style%5]:late>=4?eveningMaterial(late):partyMaterial(late,identity,outfits[0].map);
     const body=new T.SkinnedMesh(geo,mat),bones=[],rest=[];
     function bone(parent,x,y,z){
@@ -1028,6 +1112,7 @@ const makeStoreActor=(()=>{
       bone(1,s*.197,1.409,-.008);bone(i+3,s*(denim?.35:.319),1.142,.009)
     }
     body.bind(new T.Skeleton(bones));body.frustumCulled=false;
+    body.castShadow=body.receiveShadow=true;
     const [height,breadth,fullness]=build[identity];
     body.scale.setScalar(height);
     // Shape the torso independently of the skull, wrists and legs.
@@ -1062,6 +1147,7 @@ const makeStoreActor=(()=>{
         }
       }
       if(late>=0)tailor(shape,late,geo.attributes.position);
+      garmentNormals(shape,seams);
       body.geometry=shape;bodies.set(key,shape)
     }
     const root=new T.Group();root.add(body);
@@ -1127,7 +1213,8 @@ const makeStoreActor=(()=>{
     const stepLength=late>=0?[.59,.55,.61,.565,.522,.545][late]:denim?.602:.636;
     const scale=body.scale.x;
     function pose(rig,time,g){
-      const w=rig.stride,phase=rig.phase,reachAmount=g.userData.reach||0;
+      const riding=g.userData.riding;
+      const w=riding?0:rig.stride,phase=rig.phase,reachAmount=g.userData.reach||0;
       const seated=rig.limbs[0].hip.rotation.x< -1;
       const swing=Math.cos(phase),transfer=Math.sin(phase);
       const idle=i=>sample(shopperMotion.Idle_Loop,time/3,i);
@@ -1139,6 +1226,11 @@ const makeStoreActor=(()=>{
       bones[0].rotation.set(0,twist,.026*transfer*w);
       bones[1].rotation.set(.014+.052*w+.11*reachAmount,-twist*1.82+.033*Math.sin(time*.9)*(1-w),-.044*transfer*w);
       bones[2].rotation.set(-.04*w+.13*reachAmount,twist*.79+.068*Math.sin(time*.84),.019*transfer*w);
+      if(riding){
+        bones[0].position.set(0,T.MathUtils.lerp(lift,.905/scale,riding),0);
+        bones[1].rotation.set(.33*riding,0,0);
+        bones[2].rotation.set(-.31*riding,0,0)
+      }
       if(late>=0){
         const beat=time*(1.18+late*.16)+late*2.4;
         const drift=(.052*Math.sin(beat)+.024*Math.sin(beat*.57))*(seated?.46:1);
@@ -1156,6 +1248,13 @@ const makeStoreActor=(()=>{
       }
       const face=bones[2].userData,action=g.userData.reaction;
       if(face.expression){
+        // pose time is offset for each walker. Close quickly and reopen slowly,
+        // with a changing interval so a queue never blinks in unison.
+        const blinkPhase=time+.21*Math.sin(time*.83+identity)+.11*Math.sin(time*.37);
+        const since=T.MathUtils.euclideanModulo(blinkPhase,3.28+identity*.087);
+        const blink=T.MathUtils.smoothstep(since,0,.071)*(1-T.MathUtils.smoothstep(since,.087,.206));
+        const glance=Math.tanh(4*Math.sin(time*1.28+identity))*Math.sin(time*.54);
+        face.gaze.set(glance*(action?.006:.018),-.018*reachAmount+.006*Math.sin(time*1.81),blink*.91);
         const elapsed=action?action.duration-action.left:0;
         const intensity=action?T.MathUtils.smoothstep(elapsed,0,.23)*T.MathUtils.smoothstep(action.left,0,.42):0;
         const kind=action?.kind;
@@ -1209,7 +1308,10 @@ const makeStoreActor=(()=>{
         const upper=axis.multiplyScalar(along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
         const lower=ankle.clone().sub(origin).sub(upper);
         const foot=V(.009*sign,-.054,.137).applyAxisAngle(V(1,0,0),pitch);
-        if(seated){upper.set((late>=4?-.033:.09)*sign,-.1,1);lower.set(0,-1,.07);foot.set(0,-.36,1)}
+        if(riding){
+          const bend=T.MathUtils.smoothstep(riding,sign>0?.05:.28,sign>0?.74:.98);
+          upper.normalize().lerp(V(.17*sign,-.26,1),bend);lower.normalize().lerp(V(0,-1,-.17),bend)
+        }else if(seated){upper.set((late>=4?-.033:.09)*sign,-.1,1);lower.set(0,-1,.07);foot.set(0,-.36,1)}
         turn(i,bones[i+1].position.clone(),upper);
         turn(i+1,bones[i+2].position.clone(),lower);
         turn(i+2,V(0,-.054,.137),foot);
@@ -1234,6 +1336,25 @@ const makeStoreActor=(()=>{
           fore.z+=.115*loose+.092*(sign>0?1:0);
         }
         const hand=hands[sign>0?0:1];
+        if(riding){
+          // Aim the curled knuckles at the grips, relative to the seat.
+          const shoulder=body.worldToLocal(bones[i+3].getWorldPosition(V()));
+          const target=V(sign*.32,1.08,.71).divideScalar(scale).sub(shoulder);
+          const length=target.length(),axis=target.clone().normalize();
+          const a=bones[i+4].position.length(),b=hand.parent.position.length()+.10;
+          const along=Math.min(a,(length*length+a*a-b*b)/(2*length));
+          const pole=V(sign*.6,-1,0);
+          pole.addScaledVector(axis,-pole.dot(axis)).normalize();
+          arm.copy(axis).multiplyScalar(along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
+          fore.copy(target).sub(arm);
+          const release=1-T.MathUtils.smoothstep(riding,.25,.98);
+          arm.normalize().lerp(V(sign*.12,-1,.13),release);
+          fore.normalize().lerp(V(.01,-1,.24),release);
+          turn(i+3,bones[i+4].position.clone(),arm);
+          turn(i+4,hand.parent.position.clone(),fore);
+          hand.morphTargetInfluences[0]=.97-.82*release;hand.rotation.x=0;
+          continue
+        }
         const carrying=sign>0?rig.held.visible:rig.sling?.visible;
         hand.morphTargetInfluences[0]=carrying?.98:
           smoking&&sign>0?.57:.14+.055*Math.sin(time*1.7+sign)+reach*.55;
