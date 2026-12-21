@@ -254,6 +254,7 @@ const makeStoreActor=(()=>{
     const expression=new T.Vector4(0,0,0,0),eyes=new T.Vector4(),lips=new T.Vector4();
     bone.userData.expression=expression;
     const gaze=bone.userData.gaze=new T.Vector3();
+    bone.userData.performance=new T.Vector4();
     // Displace cheeks, lips and brows on a subdivided facial surface. Both
     // the albedo and emissive layers follow the same vertices.
     mat.onBeforeCompile=shader=>{
@@ -296,6 +297,26 @@ const makeStoreActor=(()=>{
     plane.receiveShadow=true;
     bone.add(plane);
     plane.frustumCulled=false;
+    // Keep the title camera's portrait and original neck intact. Build the
+    // walk model only when this person enters a first-person frame.
+    const collarBase=collar.position.clone(),shoulderFrame=new T.Quaternion();
+    let solid;
+    bone.userData.updateHead=enabled=>{
+      if(!enabled&&!solid)return;
+      if(!solid){
+        solid=makeWalkHead(sheets[sheet],frames[id],landmarks[id],id,h,radius,bone.userData,shoulderFrame,late===5);
+        bone.add(solid)
+      }
+      solid.visible=enabled;plane.visible=neck.visible=!enabled;
+      collar.position.copy(collarBase);
+      if(enabled){
+        collar.quaternion.copy(bone.quaternion).invert();
+        collar.position.applyQuaternion(collar.quaternion);
+        solid.rotation.z=bone.userData.tilt||0;
+        shoulderFrame.copy(solid.quaternion).invert().multiply(collar.quaternion);
+        bone.userData.faceY=solid.localToWorld(pos.set(0,.41*h-.021,.071)).y
+      }else collar.quaternion.identity()
+    };
     
     const orientation=new T.Euler(),roll=new T.Quaternion();
     let last=-1;
@@ -481,11 +502,22 @@ const makeStoreActor=(()=>{
     t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;t.needsUpdate=true;
     return t
   })();
+  const closeCloth={value:false};
   function fabricFinish(shader,coverage){
     shader.uniforms.clothGrain={value:weave};
-    shader.vertexShader='varying vec3 garment;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\ngarment=position;');
-    shader.fragmentShader='uniform sampler2D clothGrain;varying vec3 garment;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.uniforms.closeCloth=closeCloth;
+    shader.vertexShader='uniform bool closeCloth;varying vec3 garment;varying float vBend;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\ngarment=position;').replace('#include <skinning_vertex>',`
+      // Tuck the original scan under the ribbed neckline. The separate neck
+      // turns with the head while the shoulders follow the spine.
+      if(closeCloth){
+        float tuck=smoothstep(1.444,1.488,garment.y)*(1.-smoothstep(.068,.114,length(garment.xz)));
+        transformed.xz*=1.-.56*tuck;
+        transformed.y-=.012*tuck;
+      }
+      #include <skinning_vertex>
+      vBend=min(1.,length(transformed-position)*3.3);`);
+    shader.fragmentShader='uniform sampler2D clothGrain;uniform bool closeCloth;varying vec3 garment;varying float vBend;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 threadUV=vec2(garment.x+garment.z*.72,garment.y+garment.z*.36);
       float fibres=texture2D(clothGrain,threadUV*12.).r-.5;
@@ -493,10 +525,26 @@ const makeStoreActor=(()=>{
       float neckShade=exp(-dot(garment.xz,garment.xz)*83.)*smoothstep(1.32,1.47,garment.y);
       float underHem=exp(-pow(abs(garment.y-.903)*49.,2.))*(1.-smoothstep(.14,.24,abs(garment.x)));
       diffuseColor.rgb*=1.+coverage*(fibres*.38-.22*neckShade-.15*underHem);
+      if(closeCloth){
+        // Folds compress as a sleeve swings or a knee bends. Garment-space
+        // coordinates keep the weave attached to the seam throughout.
+        float sleeve=smoothstep(.18,.28,abs(garment.x));
+        float elbow=exp(-pow(abs(garment.y-1.115)*11.,2.))*sleeve;
+        float knee=exp(-pow(abs(garment.y-.47)*9.,2.));
+        float crease=(elbow+knee)*(.38+.62*vBend);
+        float line=garment.y*128.+sin(garment.z*25.)*2.8+abs(garment.x)*31.+vBend*1.55;
+        float seam=exp(-pow(abs(garment.y-.961+.039*sin(garment.x*12.))*94.,2.))*(1.-sleeve);
+        float cavity=exp(-pow(abs(abs(garment.x)-.181)*24.,2.)-pow(abs(garment.y-1.24)*10.,2.));
+        diffuseColor.rgb*=1.+coverage*(.105*crease*(sin(line)-.5*cos(2.*line))-.18*seam-.27*cavity-.12*neckShade);
+      }
     `).replace('#include <output_fragment>',`
       // Brushed fibres catch a faint broad highlight at grazing angles.
       float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
       outgoingLight+=coverage*grazing*grazing*(.035*diffuseColor.rgb+.022*reflectedLight.directDiffuse);
+      if(closeCloth){
+        float fuzz=coverage*grazing*grazing*(.4+.6*max(0.,normal.y));
+        outgoingLight+=fuzz*(vec3(.057,.065,.076)+diffuseColor.rgb*.16);
+      }
       #include <output_fragment>
     `)
   }
@@ -611,8 +659,17 @@ const makeStoreActor=(()=>{
         vec3 yarn=mix(back,front,smoothstep(-.076,.02,z));
         yarn=mix(yarn,vec3(.37,.067,.127),smoothstep(.28,.50,yarn.g));
         diffuseColor.rgb=${look===4?'yarn':'vec3(.104,.094,.123)*(.9+.055*cos(y*118.))'};
-        if(${look===5?'true':'false'} && clothPoint.w<.5 && (y>1.451 || (y>1.366+10.6*x*x && z>-.012))){
+        float neckline=closeCloth?1.471-1.28*abs(x)*abs(x):1.451;
+        if(${look===5?'true':'false'} && clothPoint.w<.5 && (y>neckline || (y>1.366+10.6*x*x && z>-.012))){
           diffuseColor.rgb=vec3(.833,.62,.488)*(1.03+.105*smoothstep(1.38,1.46,y)-.17*smoothstep(1.48,1.53,y));
+          if(closeCloth){
+            // Match the light under the jaw, carrying it out along both
+            // clavicles so the bare neckline meets the turning neck.
+            float shadow=1.-smoothstep(.032,.112,length(vec2(x,z-.004)));
+            float ridge=(y-1.447+.28*abs(x))/.013;
+            float clavicle=exp(-ridge*ridge)*smoothstep(.024,.056,z);
+            diffuseColor.rgb*=vec3(.77,.795,.784)*(.96-.17*shadow+.09*clavicle);
+          }
           float chain=abs(y-(1.408+6.8*x*x));
           if(z>.034 && y<1.461 && chain<.0022)diffuseColor.rgb=vec3(.89,.723,.438);
         }
@@ -810,7 +867,12 @@ const makeStoreActor=(()=>{
         #include <map_fragment>
         vec4 cloth=texture2D(reference,portrait.xy);
         diffuseColor.rgb=mix(diffuseColor.rgb,cloth.rgb,portrait.z*smoothstep(.7,1.,cloth.a));
-        diffuseColor.rgb*=mix(vec3(1.),dye,jacket);
+        float coverageJacket=jacket;
+        if(closeCloth){
+          float shirt=smoothstep(.031,.076,garment.z)*(1.-smoothstep(.041,.085,abs(garment.x)));
+          coverageJacket*=1.-shirt;
+        }
+        diffuseColor.rgb*=mix(vec3(1.),dye,coverageJacket);
       `).replace('#include <emissivemap_fragment>',`
         #include <emissivemap_fragment>
         totalEmissiveRadiance+=diffuseColor.rgb*(.18+.16*smoothstep(.82,.90,portrait.y)*portrait.z);
@@ -1211,11 +1273,34 @@ const makeStoreActor=(()=>{
       escortRig(e,world,wrist)
     }
     const stepLength=late>=0?[.59,.55,.61,.565,.522,.545][late]:denim?.602:.636;
-    const scale=body.scale.x;
-    function pose(rig,time,g){
+    const scale=body.scale.x,baseGeometry=body.geometry;
+    // Aim the knuckles at the merchandise. Keep the elbow below and outside
+    // the wrist, including when the target is beyond a comfortable reach.
+    function reachFor(i,hand,arm,fore,target,weight,sign){
+      const axis=target.sub(body.worldToLocal(bones[i].getWorldPosition(V())));
+      const a=bones[i+1].position.length(),b=hand.parent.position.length()+.09;
+      const d=T.MathUtils.clamp(axis.length(),.09,a+b-.004);
+      axis.normalize();
+      const along=(a*a-b*b+d*d)/(2*d),pole=V(.37*sign,-1,-.18);
+      pole.addScaledVector(axis,-pole.dot(axis)).normalize();
+      const upper=axis.clone().multiplyScalar(along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
+      const lower=axis.multiplyScalar(d).sub(upper);
+      arm.normalize().lerp(upper.normalize(),weight);
+      fore.normalize().lerp(lower.normalize(),weight*(.76+.24*weight))
+    }
+    function pose(rig,time,g,frame){
+      closeCloth.value=!!frame;
+      body.geometry=frame&&!owner?walkBodyShape(baseGeometry,identity,denim,late,garmentNormals,seams):baseGeometry;
       const riding=g.userData.riding;
-      const w=riding?0:rig.stride,phase=rig.phase,reachAmount=g.userData.reach||0;
+      const w=riding?0:rig.stride,phase=rig.phase;
       const seated=rig.limbs[0].hip.rotation.x< -1;
+      if(!frame||riding)rig.behavior=null;
+      const act=frame&&!riding?walkBehavior(rig,g,frame,time,seated,identity):null;
+      const reachAmount=act?act.reach:g.userData.reach||0;
+      const cycle=phase/(Math.PI*2);
+      const natural=act&&!seated&&!owner&&!g.userData.escort;
+      const walking=natural&&w>.002;
+      const walk=i=>sample(shopperMotion.Walk_Loop,cycle,i);
       const swing=Math.cos(phase),transfer=Math.sin(phase);
       const idle=i=>sample(shopperMotion.Idle_Loop,time/3,i);
       const sway=.031*transfer*w+.009*Math.sin(time*1.63)*(1-w);
@@ -1247,6 +1332,11 @@ const makeStoreActor=(()=>{
         if(escort)bones[2].rotation.y+=.38*escort.turn*(.5+.5*Math.cos(escort.time*2.2))
       }
       const face=bones[2].userData,action=g.userData.reaction;
+      if(face.performance){
+        const warm=act?Math.exp(-Math.abs(g.position.x+4.72)*.92):0;
+        const cool=act?Math.exp(-Math.abs(g.position.z+3.85)*.79):0;
+        face.performance.set(frame?1:0,act?.mouth||0,warm,cool)
+      }
       if(face.expression){
         // pose time is offset for each walker. Close quickly and reopen slowly,
         // with a changing interval so a queue never blinks in unison.
@@ -1285,6 +1375,37 @@ const makeStoreActor=(()=>{
         bones[1].rotation.set(.032+.004*Math.sin(time*1.56),0,0);
         bones[2].rotation.set(-.028+.025*Math.sin(time),-.1+.13*Math.sin(time*.48),0)
       }
+      if(act){
+        if(natural){
+          // The recorded shoulder line leads the arm. The hips counter-turn
+          // below it while the leg solver keeps the planted sole in place.
+          if(walking){
+            const shoulder=walk(2),hips=walk(3),spine=walk(1);
+            bones[0].rotation.y+=.46*w*hips.z;
+            bones[1].rotation.y+=w*(-.46*shoulder.z-.35*twist);
+            bones[1].rotation.z-=w*spine.x*.52;
+            bones[2].rotation.y+=w*shoulder.z*.32
+          }
+          bones[0].position.x+=act.weight;
+          bones[0].rotation.z-=act.weight*.67;
+          bones[1].rotation.z+=act.weight*.88+.012*act.turn*w;
+          bones[0].position.y-=.178*act.low+.043*act.stepIn;
+          bones[0].position.z+=.207*act.stepIn-.035*act.low;
+          bones[1].rotation.x+=act.lean+.105*act.reach+.28*act.low+.29*act.scanning+.19*act.stepIn;
+          bones[1].rotation.y+=act.look*.18-.023*act.turn-.13*act.reach+.064*act.sweep
+        }else if(seated)act.feet=null;
+        if(!escort&&!owner){
+          bones[1].rotation.x+=act.breath;
+          bones[2].rotation.x+=act.pitch*.63-act.breath*.65-.09*act.reach+.029*act.voice-.21*act.low-.17*act.scanning-.17*act.stepIn;
+          bones[2].rotation.y+=.74*act.look+.024*act.turn;
+          bones[2].rotation.z+=.014*act.look-.006*act.turn;
+          if(face.gaze){
+            face.gaze.x=face.gaze.x*(1-.72*act.attention)+act.eyeX*.11;
+            face.gaze.y-=act.eyeY*.12
+          }
+        }
+      }
+      face.updateHead?.(!!frame);
       for(const i of [3,8]){
         const sign=i===3?1:-1,k=i+1;
         // During stance the sole travels backwards exactly as far as the root moves.
@@ -1293,13 +1414,25 @@ const makeStoreActor=(()=>{
         const span=stepLength/scale;
         const u=T.MathUtils.clamp((t-.6)/.4,0,1),ease=u*u*(3-2*u);
         const roll=T.MathUtils.smoothstep(t,.41,.65);
-        const pitch=w*(-.18*(1-T.MathUtils.smoothstep(t,0,.105))+.52*roll-.70*T.MathUtils.smoothstep(t,.65,.95));
+        const toeOff=natural?.71:.52;
+        const pitch=w*(-.18*(1-T.MathUtils.smoothstep(t,0,.105))+toeOff*roll-(toeOff+.18)*T.MathUtils.smoothstep(t,.65,.95));
         const z=span*(.46-2*t+2*ease);
         const clearance=.079*Math.sin(Math.PI*u)**2;
         const toe=pitch>0?.153:-.042;
         const y=.095*Math.cos(pitch)+toe*Math.sin(pitch)+w*clearance;
         const ankle=V(sign*(.132-.059*w),y,w*(z+toe*(1-Math.cos(pitch))+.095*Math.sin(pitch)));
         const origin=body.worldToLocal(bones[i].getWorldPosition(V()));
+        if(natural){
+          act.feet??=[{},{}];
+          plantWalkFoot(act.feet[sign>0?0:1],g,ankle,scale,t,w,pitch,frame.dt,origin);
+          if(sign<0&&act.stepIn){
+            // Keep the back foot planted. Step in, load the front foot,
+            // then return it to the same floor mark as the hand withdraws.
+            const step=T.MathUtils.smoothstep(act.stepIn,0,.84);
+            ankle.z+=.302*step;
+            ankle.y+=.046*Math.sin(Math.PI*step)
+          }
+        }
         const axis=ankle.clone().sub(origin),len=axis.length();axis.normalize();
         const a=bones[i+1].position.length(),b=bones[i+2].position.length();
         const along=Math.min(a,(a*a-b*b+len*len)/(2*len));
@@ -1318,7 +1451,8 @@ const makeStoreActor=(()=>{
         const contact=rig.contacts[sign>0?0:1];
         contact.visible=!seated;
         contact.position.set(ankle.x*scale,.009,(ankle.z+.06+.055*Math.sin(pitch))*scale);
-        contact.material.opacity=.84-.67*clearance/.079;
+        const air=natural?Math.max(0,ankle.y-.095*Math.cos(pitch)-toe*Math.sin(pitch)):clearance;
+        contact.material.opacity=Math.max(.1,.84-.67*air/.079);
         const reach=sign<0?reachAmount:0;
         const lag=-sign*Math.cos(phase-.19);
         const arm=idle(k+3).normalize().lerp(V(sign*.16,-1,-.082),.91)
@@ -1326,6 +1460,18 @@ const makeStoreActor=(()=>{
         const fore=idle(k+4).normalize().lerp(V(-sign*.086,-1,.216+.045*Math.sin(time*1.2)),.86)
           .lerp(V(sign*.012,-1,.39*lag+.204+.07*Math.sin(phase)*sign),w);
         if(owner)continue;
+        if(natural){
+          if(walking){
+            const upperClip=walk(k+3),lowerClip=walk(k+4);
+            // Keep lateral sleeve clearance specific to the two body meshes.
+            arm.z+=(upperClip.z-arm.z)*.61*w;
+            fore.z+=(lowerClip.z-fore.z)*.63*w;
+            arm.x+=sign*.048*w*(1-lag);
+            fore.x-=sign*.018*w;
+          }
+          arm.z+=.017*act.turn*sign+act.breath;
+          fore.z+=act.breath*2.3
+        }
         if(late>=4){
           arm.x=sign*(.082+.026*w);fore.x=sign*(.129+.018*w);
           arm.z-=.026;fore.z-=.066;
@@ -1336,6 +1482,7 @@ const makeStoreActor=(()=>{
           fore.z+=.115*loose+.092*(sign>0?1:0);
         }
         const hand=hands[sign>0?0:1];
+        hand.rotation.y=0;
         if(riding){
           // Aim the curled knuckles at the grips, relative to the seat.
           const shoulder=body.worldToLocal(bones[i+3].getWorldPosition(V()));
@@ -1384,9 +1531,28 @@ const makeStoreActor=(()=>{
           arm.set(sign*spread,-.98,.04+.13*lag*w);
           fore.set(sign*.13,-.95,.22+.09*lag*w)
         }
-        else {arm.lerp(V(-.08,-.23,1),reach);fore.lerp(V(.02,.08,1),reach)}
+        else if(natural){
+          if(reach>.002){
+            const target=V(-.134,act.height/scale,.67-.06*act.low+.28*act.stepIn);
+            reachFor(i+3,hand,arm,fore,target,reach,sign);
+            hand.rotation.x+=.09*reach;
+            hand.morphTargetInfluences[0]=.12+.59*T.MathUtils.smoothstep(reach,.71,1)
+          }else if(act.arm>.002){
+            // One hand passes an item over the reader, the other receives it.
+            const lead=sign>0,pass=act.scanning,slide=act.sweep;
+            const x=sign*(lead?.19-.084*pass:.218)+slide*(lead?.135:.055);
+            const z=.45+pass*(lead?.25:.128);
+            const y=1.141+pass*(lead?.239:.185)+.035*Math.abs(slide);
+            reachFor(i+3,hand,arm,fore,V(x,y,z).divideScalar(scale),act.arm,sign);
+            hand.rotation.y=-sign*act.arm*(.52+.47*pass);
+            hand.morphTargetInfluences[0]=.16+.33*pass+sign*.23*slide
+          }
+        }else {arm.lerp(V(-.08,-.23,1),reach);fore.lerp(V(.02,.08,1),reach)}
         turn(i+3,bones[i+4].position.clone(),arm);
-        turn(i+4,V(sign*(denim?.153:.12),-.31,.025),fore)
+        const reaching=natural&&!carrying?Math.max(reach,act.arm):0;
+        const from=V(sign*(denim?.153:.12),-.31,.025);
+        if(reaching)from.normalize().lerp(hand.parent.position.clone().normalize(),reaching);
+        turn(i+4,from,fore)
       }
       if(hem)hem(seated,phase,w);
       body.position.y=0;

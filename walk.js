@@ -1,6 +1,12 @@
 /* Eye-level customer camera. All shop actions use the game's existing ray and path planner. */
-function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,tex,packTex,CATS,resize,interactCanvas,updateHover,noise,gy,selfMenu,state,art,lidArt,rbox}){
+function createWalkView({walkers,coolerDoors,counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,tex,packTex,CATS,resize,interactCanvas,updateHover,noise,gy,selfMenu,state,art,lidArt,rbox}){
   const walkingFov=aspect=>76+12*THREE.MathUtils.smoothstep(1.25-aspect,0,.75);
+  // Keep both ends of the entrance light box in frame on a tall phone.
+  function entryFov(aspect,z){
+    const normal=walkingFov(aspect);
+    const wide=THREE.MathUtils.clamp(2*Math.atan(.51/aspect)*180/Math.PI,normal,104);
+    return THREE.MathUtils.lerp(normal,wide,THREE.MathUtils.smoothstep(z,6.1,7.7))
+  }
   let manualFov=null;
   const camera=new THREE.PerspectiveCamera(76,1,.10,85),body=document.body;
   const world=new THREE.Group(),originalFloor=floor.material;
@@ -10,8 +16,8 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
   stage.insertAdjacentHTML('beforeend','<div id="walk-ui"><button>第一人稱 · First person</button><button>自己 · Me</button><button>購物籃 · Basket</button></div><div id="walk-help"></div>');
   const [toggle,me,bag]=stage.querySelectorAll('#walk-ui button'),help=stage.querySelector('#walk-help');
   let built=false,drag=null,step=0,lastStep=0,x=0,z=0,height=1.55,pitch=-.08,hint,wasPaying=false;
-  let fx,store,surfaces;
-  const view={active:false,ready:false,camera,yaw:0,set,prepare,render,preview,overhead,flip:()=>fx?.flip(),gesture:(it,action)=>{if(view.active)fx.gesture(it,action)}};
+  let fx,store,surfaces,fixtures,actorFrame;
+  const view={active:false,ready:false,camera,yaw:0,set,prepare,render,preview,overhead,packImage,flip:()=>fx?.flip(),gesture:(it,action)=>{if(view.active)fx.gesture(it,action)}};
   const hotButton=document.createElement('button');
   hotButton.textContent='熱食 · Hot food';hotButton.id='find-hot';bag.before(hotButton);
   // Action names remain visible in Chinese. Keyboard hints disappear on touchscreens.
@@ -103,36 +109,55 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
       x.onerror=()=>fail(Error(src));x.send()
     })
   }
-  let preparing,texturesBusy=false,texturesDone=null;
+  let preparing,scriptsReady=false,texturesBusy=false,texturesDone=null;
   THREE.DefaultLoadingManager.onStart=()=>texturesBusy=true;
-  THREE.DefaultLoadingManager.onProgress=(url,done,total)=>{if(!view.ready&&shown>=.6)progress(.6+.34*done/total)};
+  THREE.DefaultLoadingManager.onProgress=(url,done,total)=>{if(!view.ready&&shown>=.6&&shown<.78)progress(.6+.18*done/total)};
   THREE.DefaultLoadingManager.onLoad=()=>{texturesBusy=false;texturesDone?.()};
   function prepare(){
     return preparing??=(async()=>{
       shown=0;progress(0,'下載人物與商品','Downloading people and products');loading.hidden=false;
-      const bytes=new Map(),code=await Promise.all(['models/cast.js','models/motion.js','models/actor.js'].map(src=>download(src,bytes)));
-      for(const text of code){const s=document.createElement('script');s.textContent=text;document.head.append(s)}
+      if(!scriptsReady){
+        const bytes=new Map(),code=await Promise.all(['models/cast.js','models/motion.js','models/footing.js','models/behavior.js','models/head.js','models/shape.js','models/actor.js','fp-fixtures.js'].map(src=>download(src,bytes)));
+        for(const text of code){const s=document.createElement('script');s.textContent=text;document.head.append(s)}
+        scriptsReady=true
+      }
       progress(.56,'擺設商店','Setting up the shop');await frame();
       if(!built)build();
       progress(.6,'載入貼圖','Loading textures');
       if(texturesBusy)await new Promise(ok=>texturesDone=ok);
-      progress(.9,'準備畫面','Preparing the view');await frame();
+      progress(.78,'準備光影','Preparing lighting');await frame();
       // Start every shader against the final materials, lights and reflections, then
       // put the overhead scene back while the GPU builds them in parallel.
       shopReflections(R,scene);const reflections=scene.environment;
-      store.set(true);world.visible=true;floor.material=tile;
+      store.set(true);world.visible=true;floor.material=tile;fixtures.group.visible=true;
       const programs=issueShaders(),maps=new Set();
-      scene.traverse(o=>{for(const m of [].concat(o.material||[]))for(const v of Object.values(m))if(v?.isTexture)maps.add(v)});
+      const materials=new Set();
+      scene.traverseVisible(o=>{
+        for(const m of [].concat(o.material||[]))if(m.visible)materials.add(m)
+      });
+      for(const m of materials)for(const v of Object.values(m))if(v?.isTexture)maps.add(v);
+      fixtures.group.visible=false;
       store.set(false);world.visible=false;floor.material=originalFloor;scene.environment=null;
-      await shadersBuilt(programs,f=>progress(.9+.08*f));
+      await shadersBuilt(programs,f=>progress(.78+.1*f));
       // Upload textures in slices of ~25 ms so the card keeps moving.
-      let slice=performance.now();
-      for(const map of maps){R.initTexture(map);if(performance.now()-slice>25){await frame();slice=performance.now()}}
+      let slice=performance.now(),uploaded=0;
+      progress(.88,'上傳貼圖','Uploading textures');
+      for(const map of maps){
+        R.initTexture(map);uploaded++;
+        if(performance.now()-slice>25){
+          progress(.88+.1*uploaded/maps.size);
+          await new Promise(ok=>requestAnimationFrame(ok));slice=performance.now()
+        }
+      }
+      progress(.99,'準備畫面','Preparing the view');await frame();
       scene.environment=reflections;store.set(true);world.visible=true;floor.material=tile;
       R.compile(scene,camera);fx.compile(R.compile.bind(R));floor.material=originalFloor;
       counter.oldFood.forEach(m=>m.visible=false);warm=true;
       progress(1);view.ready=true;loading.hidden=true
-    })().catch(e=>{preparing=null;loading.hidden=true;throw e})
+    })().catch(e=>{
+      if(fixtures)fixtures.group.visible=false;
+      preparing=null;loading.hidden=true;console.error('First-person load failed',e);throw e
+    })
   }
   // three r149 reads a program's uniforms straight after linking it, which waits for
   // that one shader, so 96 programs compile one after another (~15 s on Direct3D).
@@ -180,7 +205,9 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     surfaces=storeSurfaces(THREE,CATS);surfaces.fresh=freshPackages(THREE,CATS.find(c=>c.id==='fresh').items,tex,rbox);dressShop();
     // The shelf stock is built from the hand-held models, so the item rig comes first.
     fx=createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfaces});
-    store=createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfaces,stock:fx.stock});view.terminal=createTerminal(counter,state,tex,fx,camera,noise);view.hot=createHotCounter(world,stage,fx,tex,state,counter,surfaces);built=true
+    store=createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfaces,stock:fx.stock});view.terminal=createTerminal(counter,state,tex,fx,camera,noise);view.hot=createHotCounter(world,stage,fx,tex,state,counter,surfaces);
+    fixtures=createWalkFixtures({world,CATS,doors:coolerDoors,grain:tile.uniforms.stoneMap.value,rbox});
+    built=true
   }
   // Compile every shader and upload every texture on the first frame, not when each object first turns into view.
   let warm=false,shadowAge=0;
@@ -199,6 +226,8 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     }
     view.terminal?.close();fx?.reset();view.hot?.close();
     view.active=on;
+    actorFrame?.people.clear();
+    actorFrame=on?{people:new Map(),camera,dt:0}:null;
     shadowAge=Infinity;
     floor.material=on?tile:originalFloor;
     body.classList.toggle('walking',on);body.classList.remove('bag-open');
@@ -209,7 +238,11 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     stage.querySelector('#hover-tip').classList.add('hide');
     if(player)player.g.visible=!on;
     if(on){
-      x=player.x;z=player.z;height=1.55+gy(z,x);view.yaw=z>6?(stage.clientWidth<stage.clientHeight?.28:.51):z>3?.52:Math.atan2(x,z+1);pitch=z>6?.02:-.06;
+      x=player.x;z=player.z;height=1.55+gy(z,x);
+      const aspect=stage.clientWidth/stage.clientHeight;
+      camera.fov=entryFov(aspect,z);
+      const entranceYaw=THREE.MathUtils.lerp(.173,.51,THREE.MathUtils.smoothstep(aspect,.5,1.28));
+      view.yaw=z>6?entranceYaw:z>3?.52:Math.atan2(x,z+1);pitch=z>6?(aspect>1?.205:.135):-.06;
       help.textContent=matchMedia('(pointer:coarse)').matches?'滑動環視 · Drag to look · Tap floor to walk':'WASD  Move    /    Drag  Look    /    E  Interact    /    B  Basket    /    V  View';
       help.style.opacity=1;clearTimeout(hint);hint=setTimeout(()=>help.style.opacity=0,6500)
     }else{scene.background=sky;scene.fog=clearFog}
@@ -256,14 +289,17 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
       }
     },{capture:true,passive:false})
   }
+  const bulbs=[[0xffdfae,0xf1fffd,0xb6e4ff,0xffe2b9,0xc8f4ff],
+               [0xffd6af,0xb8e1fd,0x95f8ff,0xffbf9e,0xaeeaff],
+               [0xffcd96,0xffdbcd,0xf8c6ce,0xffb48d,0xbbd9ea]];
   let gait=0;
   const fog=new THREE.FogExp2(0x14243c,.043),back=new THREE.Color();
   // Zero-density fog of the same kind: overhead and eye level share one set of shader programs.
   const clearFog=new THREE.FogExp2(0,0);scene.fog=clearFog;
   function render(dt,w,h){
     const {player:p,cop,pco,night,reduced,running,shelfFocus,paid}=state();
-    const escort=p.arrested&&cop?.g.userData.escort;
     if(!p){set(false);return}
+    const escort=p.arrested&&cop?.g.userData.escort;
     const dist=Math.hypot(x-p.x,z-p.z);x=p.x;z=p.z;
     // A close look belongs to the current stop. Ease back when walking resumes.
     if(dist>.001||escort)manualFov=null;
@@ -284,7 +320,7 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
         pitch+=(angle-(w<h?.145:.139)-pitch)*blend
       }
     }
-    const framing=p.conversation&&!reduced&&conversation.chat.left>.36?(w<h?54:43):walkingFov(w/h);
+    const framing=p.conversation&&!reduced&&conversation.chat.left>.36?(w<h?54:43):entryFov(w/h,z);
     if(!escort&&!view.terminal.active)camera.fov+=((manualFov??framing)-camera.fov)*(reduced?1:1-Math.exp(-dt*6));
     step+=Math.min(dist,.17);
     if(step-lastStep>.68&&running){lastStep=step;noise(.085,330,.034)}
@@ -301,6 +337,8 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     if(!freeLook&&!drag&&!key&&!target&&running&&!reduced&&
        ['approach','queue','register','leaving','toseat','trash','eating','reading'].includes(leg)){
       let aim=p.path[0];
+      // After crossing the threshold turn toward the stocked aisles.
+      if(leg==='approach'&&p.goal?.entry&&z<4.98)aim={x:1.52,z:.3};
       if(leg==='register'||leg==='queue'&&!aim)aim={x:-5.9,z:1.2};
       if(p.sit&&!aim)aim={x,z:z+1};
       if(aim){
@@ -387,9 +425,22 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     back.copy(sky).lerp(fog.color,night*.8);scene.background=back;scene.fog=fog;
     const power=hemi.intensity,shade=hemi.color.getHex(),ground=hemi.groundColor.getHex(),sunPower=sun.intensity;
     hemi.color.setHex(0xc4ddfa);hemi.groundColor.setHex(0x976d59);hemi.intensity=.43-night*.115;sun.intensity=.41-night*.29;
+    const profile=title?0:state().look;
     const lamps=LAMPS.map(l=>[l.intensity,l.color.getHex(),l.distance]);
-    LAMPS.forEach((l,i)=>{l.distance=6.2;l.intensity=.49;l.color.setHex([0xffdfae,0xf1fffd,0xb6e4ff,0xffe2b9,0xc8f4ff][i])});
-    store.tick(dt,night);
+    LAMPS.forEach((l,i)=>{l.distance=6.2;l.intensity=profile===2?.43:.49;l.color.setHex(bulbs[profile][i])});
+    // Preview shares the camera, but only the player sees close-up performances.
+    const frame=title?null:actorFrame;
+    if(frame){
+      const {running,player,pco}=state();
+      frame.dt=running?dt:0;frame.player=player;frame.checkout=pco;
+      frame.people.clear();
+      frame.atTill=null;
+      for(const w of walkers()){
+        frame.people.set(w.g,w);
+        if(w.state==='queue'&&w.slot===0&&!w.path.length)frame.atTill=w
+      }
+    }
+    store.tick(dt,night,frame);
     if(!title&&!warm)warmUp();
     // The sun's projection is independent of head turns. On touch screens,
     // refresh moving shadows at 20 Hz while the camera still renders every frame.
@@ -402,9 +453,38 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
         shadowAge=Number.isFinite(shadowAge)?shadowAge%.05:0;
       }
     }
-    try{if(title)fx.renderScene(dt,night);else fx.render(dt,w,h,step)}finally{shadow.autoUpdate=automatic}
-    hemi.color.setHex(shade);hemi.groundColor.setHex(ground);hemi.intensity=power;sun.intensity=sunPower;
-    LAMPS.forEach((l,i)=>{l.distance=lamps[i][2];l.intensity=lamps[i][0];l.color.setHex(lamps[i][1])})
+    // The menu preview uses this same camera. Limit the close-up fixtures to
+    // the actual walk, even after a switch back to the map or the title.
+    try{
+      if(title)fx.renderScene(dt,night);
+      else{
+        fixtures.update(night);
+        fixtures.group.visible=view.active;
+        fx.render(dt,w,h,step)
+      }
+    }finally{
+      fixtures.group.visible=false;
+      shadow.autoUpdate=automatic;
+      hemi.color.setHex(shade);hemi.groundColor.setHex(ground);hemi.intensity=power;sun.intensity=sunPower;
+      LAMPS.forEach((l,i)=>{l.distance=lamps[i][2];l.intensity=lamps[i][0];l.color.setHex(lamps[i][1])})
+    }
+  }
+  // Crop the same atlas cells used by the physical packages for basket rows.
+  // Keep the original illustrated fallback for unprinted items and low detail.
+  const productImages=new WeakMap();
+  function packImage(it){
+    if(!view.active)return null;
+    if(productImages.has(it))return productImages.get(it);
+    const map=surfaces.label(it)??surfaces.fresh(it)?.print;
+    if(!map?.image?.width)return null;
+    const {image,repeat,offset}=map,w=image.width*repeat.x,h=image.height*repeat.y;
+    const cv=document.createElement('canvas');cv.width=cv.height=256;
+    const scale=256/Math.max(w,h),g=cv.getContext('2d');
+    g.fillStyle='#f5f2eb';g.fillRect(0,0,256,256);
+    g.drawImage(image,offset.x*image.width,(1-offset.y-repeat.y)*image.height,w,h,
+      (256-w*scale)/2,(256-h*scale)/2,w*scale,h*scale);
+    const url=cv.toDataURL('image/webp',.92);
+    productImages.set(it,url);return url
   }
   function dressShop(){
     tile=new THREE.ShaderMaterial({
@@ -460,6 +540,17 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
         g.font='bold 34px Arial';g.fillText(sub,60,158,670)
       })
     }
+    // Diffuser ribs and powder-coated steel, recessed above the acoustic tiles.
+    const diffuser=tex(96,384,(g,w,h)=>{
+      g.fillStyle='#aeb7b6';g.fillRect(0,0,w,h);
+      for(const x of [1,49]){
+        const light=g.createLinearGradient(x,0,x+46,0);
+        light.addColorStop(0,'#a1b1a8');light.addColorStop(.13,'#f2faf5');
+        light.addColorStop(.47,'#ffffff');light.addColorStop(.8,'#fefff8');light.addColorStop(1,'#c8d3d0');
+        g.fillStyle=light;g.fillRect(x,2,46,h-4)
+      }
+      g.fillStyle='#b1b9bd52';for(let i=0;i<h;i+=6)g.fillRect(0,i,w,1)
+    });
     // Suspended acoustic ceiling with recessed luminous panels and ventilation grilles.
     const ceiling=tex(512,512,g=>{
       g.fillStyle='#aebebb';g.fillRect(0,0,512,512);
@@ -469,19 +560,18 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
     ceiling.wrapS=ceiling.wrapT=THREE.RepeatWrapping;ceiling.repeat.set(7,5);
     print(ceiling,.25,3.12,0,14.6,10.1).rotation.x=Math.PI/2;
     for(const x of [-5.9,-3,0,3,6])for(const z of [-3,-.05,2.92]){
-      box(x,3.085,z,.55,.06,1.95,0x879794);box(x,3.05,z,.49,.024,1.87,0xfffffa);
-      box(x,3.03,z,.014,.025,1.87,0xd2dfda)
+      box(x,3.085,z,.55,.06,1.95,0x879794);
+      box(x,3.05,z,.51,.024,1.89,0x66706e);
+      print(diffuser,x,3.035,z,.49,1.87).rotation.x=Math.PI/2
     }
     for(const x of [-4.5,1.5,4.5])for(let j=0;j<9;j++)box(x,3.105,1.4+j*.042,.61,.02,.018,0x667471);
     box(.25,2.91,5,14.6,.44,.14,0x086e64);box(.25,2.7,5,14.6,.055,.16,0xffc349);
     box(7.49,2.91,0,.14,.44,10,0x086e64);
     for(let i=0;i<6;i++)box(-6.95+i*1.81,1.55,5,.048,2.35,.08,0x839798);
     for(let i=-5;i<=5;i+=2)box(7.46,1.55,i,.065,2.35,.065,0x839798);
-    const pane=new THREE.MeshBasicMaterial({color:0xa5dfeb,transparent:true,opacity:.105,depthWrite:false});
-    for(const [x,z,w,d] of [[-1.55,5,10.8,.012],[6.85,5,1.3,.012],[7.48,0,.012,10]])box(x,1.54,z,w,2.29,d,0xffffff).material=pane;
     // Only the eye-level camera should see the roof and window structure.
     for(const mesh of world.children)mesh.layers.set(SHOP_EYE);
-    const tubs=new Map(),tags=new Map();
+    const tags=new Map();
     for(const [i,cat] of CATS.filter(c=>c.shelf!==undefined).entries()){
       const x=cat.shelf;
       for(const dx of [-.48,.48])box(x+dx,2.8,.89,.012,.62,.012,0x485954);
@@ -512,21 +602,7 @@ function createWalkView({counter,scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,t
         print(strip,x,.092+t*.38,.825,.91,.056)
       }
       for(const m of cat.meshes){
-        const {it,side,t,endcap}=m.userData;
-        if(side&&cat.id==='noodle'&&m.isMesh&&m.geometry.type==='PlaneGeometry'){
-          // The printed lid faces the shopper. Give it a rolled rim and a tapered tub behind it.
-          if(!tubs.has(it)){
-            const r=m.geometry.parameters.width/2;
-            const tub=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.81,.19,24),new THREE.MeshPhongMaterial({color:it.c,shininess:40}));
-            tub.rotation.x=Math.PI/2;tub.position.z=-.098;
-            const rim=new THREE.Mesh(new THREE.TorusGeometry(r*.99,.006,6,24),new THREE.MeshBasicMaterial({color:0xfff5dc}));
-            rim.position.z=-.004;tubs.set(it,[tub,rim])
-          }
-          for(const part of tubs.get(it)){const copy=part.clone();m.add(copy)}
-        }
-        if(it.k==='bag'&&!endcap){
-          print(packTex(it),side*.505,0,0,.94,.92,side*Math.PI/2,m);
-        }
+        const {it,side,t}=m.userData;
         if(side){
           if(!tags.has(it))tags.set(it,tex(160,48,g=>{g.fillStyle='#fffcdf';g.fillRect(0,0,160,48);g.fillStyle='#17353a';g.font='bold 22px Arial';g.fillText(it.n,3,29,91);g.fillStyle='#b3251e';g.font='bold 30px Arial';g.fillText('$'+it.p,96,34,63)}));
           print(tags.get(it),x+side*.499,.115+t*.35,m.userData.z,.185,.055,side*Math.PI/2)

@@ -2,15 +2,48 @@
 function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfaces}){
   const T=THREE, clamp=T.MathUtils.clamp, smooth=t=>T.MathUtils.smoothstep(t,0,1);
   const rt=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1)});
+  // Keep bright package print and polished highlights distinct until exposure
+  // has been applied. The menu always uses its original 8-bit target.
+  const hdr=R.capabilities.isWebGL2&&R.extensions.has('EXT_color_buffer_float');
+  const walkRT=hdr?new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1)}):rt;
   const pass=new T.Scene(),screen=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const uniforms={inv:{value:new T.Matrix4()},vp:{value:new T.Matrix4()},eye:{value:camera.position},image:{value:rt.texture},depth:{value:rt.depthTexture},px:{value:new T.Vector2()},focus:{value:0},night:{value:0}};
   uniforms.clipRange={value:new T.Vector2(camera.near,camera.far)};
   uniforms.depthUnit={value:0};
   uniforms.profile={value:0};
+  uniforms.walking={value:false};
   pass.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
     vertexShader:`varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader:`uniform mat4 inv,vp;uniform vec3 eye;uniform sampler2D image;uniform highp sampler2D depth;uniform vec2 px,clipRange;uniform float focus,night,depthUnit,profile;varying vec2 uv0;
+    uniform bool walking;
     ${shopFilm}
+    vec3 expose(vec3 c,vec3 p){
+      // Hold back the cool backlight behind the drink labels. Breathing room
+      // above white prevents different colours clipping to the same cyan.
+      float bay=(1.-smoothstep(-3.89,-3.49,p.z))*smoothstep(-5.1,-4.9,p.z)
+               *smoothstep(.24,.62,p.x)*(1.-smoothstep(6.41,6.63,p.x))
+               *(1.-smoothstep(2.04,2.31,p.y));
+      c*=mix(vec3(1.),vec3(.81,.74,.69),bay);
+      // Shelves shade the stock directly below them. Fade to the light at
+      // the lip of the board so the printed shelf-edge strips stay legible.
+      vec2 rack=vec2(abs(mod(p.x,3.)-1.5),abs(p.z+1.1));
+      float inside=(1.-smoothstep(.32,.51,rack.x))*(1.-smoothstep(1.48,1.57,rack.y))
+                  *smoothstep(-2.16,-1.89,p.x)*(1.-smoothstep(4.98,5.14,p.x))
+                  *(1.-smoothstep(1.88,1.95,p.y))*smoothstep(.06,.15,p.y);
+      float recess=fract((p.y-.15)/.35);
+      c*=1.-inside*(.085+.23*smoothstep(.64,.93,recess)+.16*(1.-smoothstep(0.,.09,recess)));
+      // Reflector below the sign and fluorescent panels above the aisles.
+      vec2 cell=abs(mod(p.xz+1.5,3.)-1.5);
+      float ceiling=smoothstep(2.98,3.025,p.y)*(1.-smoothstep(3.13,3.21,p.y))
+                   *(1.-smoothstep(4.,4.9,abs(p.z)))*(1.-smoothstep(6.7,7.3,abs(p.x)));
+      float source=(1.-smoothstep(.21,.29,cell.x))*(1.-smoothstep(.85,1.,cell.y));
+      c*=1.+ceiling*(.48*source-.17);
+      float sign=smoothstep(2.65,2.83,p.y)*(1.-smoothstep(3.45,3.51,p.y))
+                *(1.-smoothstep(.075,.18,abs(p.z-5.14)))*(1.-smoothstep(7.23,7.45,abs(p.x-.25)));
+      c*=1.+sign*(.06+.42*night);
+      vec3 shoulder=max(c-.68,0.);
+      return min(c,vec3(.68))+shoulder/(1.+shoulder*1.73);
+    }
     // Coordinates are in metres. The spill follows the fixtures when the camera turns.
     vec3 fixtureLight(vec3 p,vec3 c,float l){
       vec2 q=p.xz;
@@ -33,10 +66,20 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
       vec3 light=mix(street,shop,store);
       return c*mix(light,vec3(1.),smoothstep(.66,.96,l));
     }
-    float distanceAt(vec2 p){return clipRange.x/(1.-texture2D(depth,p).r*(1.-clipRange.x/clipRange.y));}
+    // The target has only level zero. Explicit sampling keeps the divergent
+    // reflection march independent of screen derivatives on WebGL 2.
+    #if __VERSION__ >= 300
+      #define readBuffer(tex,coord) textureLod(tex,coord,0.)
+    #else
+      #define readBuffer(tex,coord) texture2D(tex,coord)
+    #endif
+    float distanceAt(vec2 p){return clipRange.x/(1.-readBuffer(depth,p).r*(1.-clipRange.x/clipRange.y));}
     void main(){
       vec2 uv=uv0;vec3 c=texture2D(image,uv).rgb;
-      float z=distanceAt(uv),ao=0.;
+      // Depth is nearest-filtered. Centre both sides of each occlusion pair
+      // on the same texel when resolving a higher-resolution colour buffer.
+      vec2 depthUV=walking?(floor(uv/px)+.5)*px:uv;
+      float z=distanceAt(depthUV),ao=0.;
       // One depth code spans increasingly large distances on oblique, distant surfaces.
       float uncertainty=z*z*depthUnit/clipRange.x;
       // Blend only across high-contrast subpixel edges, leaving label interiors sharp.
@@ -51,20 +94,25 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
         float radius=(f+1.)/12.;
         vec2 d=dir*px*radius;
         vec2 tap=d*clamp(.024/px.y/z,3.,34.);
-        float dz=z-distanceAt(uv+tap);
+        if(walking)tap=floor(tap/px+.5)*px;
+        float dz=z-distanceAt(depthUV+tap);
         // Reject flat slopes with the opposite sample rather than shading all oblique faces.
-        float other=z-distanceAt(uv-tap);
+        float other=z-distanceAt(depthUV-tap);
         ao+=smoothstep(.007,.064,dz-uncertainty)*smoothstep(.003,.03,dz+other-2.*uncertainty)*(1.-smoothstep(.09,.38,dz));
         vec3 s=texture2D(image,uv+d*22.).rgb;
-        glow+=s*smoothstep(.785,1.,dot(s,lum));
-        if(focus>.001)blur+=texture2D(image,uv+d*(2.+focus*12.)).rgb;
+        glow+=min(s,vec3(1.32))*smoothstep(.785,1.,dot(s,lum));
+        if(focus>.001){
+          vec2 disk=dir*px*sqrt(radius)*(1.+5.*focus);
+          blur+=texture2D(image,uv+disk).rgb+texture2D(image,uv-disk).rgb;
+        }
       }
-      if(focus>.001)c=mix(c,blur/12.,focus*.95);
-      c*=1.-min(.39,ao*.079);
+      if(focus>.001)c=mix(c,blur/24.,focus);
+      c*=1.-min(.39,ao*(walking?.094:.079));
       // March only on the polished tile, reflecting actual feet, shelf edges and coolers.
-      vec4 surface=inv*vec4(uv*2.-1.,texture2D(depth,uv).x*2.-1.,1.);
+      vec4 surface=inv*vec4(depthUV*2.-1.,texture2D(depth,depthUV).x*2.-1.,1.);
       vec3 p=surface.xyz/surface.w;
       c=fixtureLight(p,c,dot(c,lum));
+      if(walking)c=expose(c,p);
       float tileError=abs(p.y-.001);
       float tileWeight=1.-smoothstep(.004,.009,tileError+uncertainty*eye.y/z);
       if(tileWeight>0. && abs(p.z)<5. && abs(p.x-.25)<7.25 && eye.y>.1){
@@ -78,16 +126,17 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
           float diff=q.w-distanceAt(hit);
           if(diff>.001+q.w*q.w*depthUnit/clipRange.x&&diff<.14+.18*t){
             vec2 delta=px*vec2(1.6,4.)*(.5+t);
-            vec3 color=(texture2D(image,hit).rgb*2.+texture2D(image,hit+delta).rgb+
-                        texture2D(image,hit-delta).rgb)*.25;
+            vec3 color=(readBuffer(image,hit).rgb*2.+readBuffer(image,hit+delta).rgb+
+                        readBuffer(image,hit-delta).rgb)*.25;
             float fade=smoothstep(0.,.07,min(min(hit.x,1.-hit.x),min(hit.y,1.-hit.y)));
-            c=mix(c,color,tileWeight*fade*(.18+.34*pow(1.-ray.y,3.))*exp(-.14*t));
+            if(walking)color=min(color,vec3(1.));
+            c=mix(c,color,tileWeight*fade*((walking?.124:.18)+.34*pow(1.-ray.y,3.))*exp(-.14*t));
             break;
           }
           t=t*1.16+.052;
         }
       }
-      c+=glow*.013*(1.-.68*c);
+      c+=glow*(walking?.015:.013)*(1.-.68*c);
       gl_FragColor=vec4(film(c,uv,profile,night)*(1.-focus*.57),1.);
     }`
   })));
@@ -267,6 +316,28 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
   for(const end of ['pointerup','pointercancel'])scrim.addEventListener(end,()=>{const last=drag;setTimeout(()=>{if(last===drag)drag=null},0)});
   const packaged=new WeakMap(),opened=new WeakMap(),stocked=new WeakMap();
   // shelf=true builds the same model with fewer segments for the shelf stock.
+  // Cartons without a photo get a printed front panel, not a picture of a whole package.
+  const cartonPrints=new Map();
+  function cartonPrint(it){
+    if(cartonPrints.has(it))return cartonPrints.get(it);
+    const cv=document.createElement('canvas');cv.width=384;cv.height=544;
+    const g=cv.getContext('2d'),c=it.c||'#e5cc9e';
+    g.fillStyle=c;g.fillRect(0,0,384,544);
+    g.fillStyle='rgba(0,0,0,.18)';g.fillRect(0,0,384,70);g.fillRect(0,500,384,44);
+    g.fillStyle='#fff8e6';g.beginPath();g.roundRect(26,96,332,380,26);g.fill();
+    // A heap of grains in the product colour.
+    for(let i=0;i<70;i++){
+      const a=i*2.4,r=Math.sqrt(i)*9;
+      g.fillStyle=i%3?c:'rgba(90,60,30,.55)';g.beginPath();
+      g.ellipse(192+Math.cos(a)*r*1.6,392+Math.sin(a)*r*.55,11,6,a,0,7);g.fill()
+    }
+    g.fillStyle='#3a2716';g.textAlign='center';
+    g.font='900 '+(it.n.length>3?64:84)+'px Microsoft JhengHei,PingFang TC,sans-serif';g.fillText(it.n,192,240,300);
+    g.font='bold 22px Arial';g.fillText('CORNER 24',192,292);
+    g.fillStyle='#fff8e6';g.font='bold 22px Arial';g.fillText(it.g?'930 mL':'400 mL',192,530);
+    const m=new T.MeshStandardMaterial({map:new T.CanvasTexture(cv),roughness:.5});m.map.anisotropy=4;
+    cartonPrints.set(it,m);return m
+  }
   function build(it,eating,shelf=false){
     const cache=shelf?stocked:eating?opened:packaged,S=n=>shelf?Math.max(8,n>>2):n;
     if(cache.has(it))return cache.get(it);
@@ -295,13 +366,24 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
       // it.tin: a squat food tin with a full-width pull-ring lid, not a drink can.
       const bottle=k==='bottle',tin=!!it.tin;w=bottle?.57:tin?.92:.74;
       const h=bottle?1.04:tin?.6:1.18,r=w*.5,bandH=tin?.42:.62;
-      mesh(p,new T.CylinderGeometry(r,r,h,S(48)),base);
-      if(bottle){mesh(p,new T.CylinderGeometry(.127,r,.24,S(40)),base,0,.64);mesh(p,new T.CylinderGeometry(.135,.135,.16,S(36)),cap,0,.83)}
-      for(const s of [-1,1])mesh(p,new T.TorusGeometry(r*.98,.018,shelf?4:8,S(48)),paper,0,s*h*.485).rotation.x=Math.PI/2;
+      if(bottle&&!shelf)heldBottle(p,it,cap,mesh,handLight);
+      else{
+        mesh(p,new T.CylinderGeometry(r,r,h,S(48)),base);
+        if(bottle){mesh(p,new T.CylinderGeometry(.127,r,.24,S(40)),base,0,.64);mesh(p,new T.CylinderGeometry(.135,.135,.16,S(36)),cap,0,.83)}
+        for(const s of [-1,1])mesh(p,new T.TorusGeometry(r*.98,.018,shelf?4:8,S(48)),paper,0,s*h*.485).rotation.x=Math.PI/2;
+      }
       const label=document.createElement('canvas');label.width=768;label.height=256;
       const g=label.getContext('2d');g.fillStyle=it.lc||it.c;g.fillRect(0,0,768,256);g.fillStyle='#fff7d7';g.fillRect(0,39,768,178);
       g.fillStyle='#172d36';g.textAlign='center';g.font='900 47px Microsoft JhengHei,sans-serif';g.fillText(it.n,384,132,300);g.font='bold 19px Arial';g.fillText('CORNER   24',384,178);
-      const band=mesh(p,new T.CylinderGeometry(r+.004,r+.004,bandH,S(56),1,true),new T.MeshPhongMaterial({map:new T.CanvasTexture(label)}));band.rotation.y=Math.PI;
+      if(bottle&&!shelf){
+        g.fillStyle='#fff8e9';g.fillRect(222,28,324,199);g.fillStyle='#26292c';
+        g.font='bold 26px Microsoft JhengHei';g.fillText(it.n,384,67,265);
+        g.font='16px Arial';g.fillText('CORNER 24   /   TAIPEI',384,94);
+        for(let i=0;i<67;i++)g.fillRect(252+i*4,109,1+(i*7%3),74);
+        g.font='17px monospace';g.fillText('4  712400  00024'+it.p%10,384,207)
+      }
+      const band=mesh(p,new T.CylinderGeometry(r+.004,r+.004,bandH,S(56),1,true),new T.MeshPhongMaterial({map:new T.CanvasTexture(label)}));
+      if(!bottle||shelf)band.rotation.y=Math.PI;
       if(photo){
         // The photo keeps its 1.5:1 shape on a tin's shorter band.
         const arc=tin?1.5*bandH/r:2.58;
@@ -325,7 +407,7 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
       const gable=!!it.g,K=gable?4.45:8.06,h=(gable?.2:.16)*K,d=(gable?.13:.07)*K;
       w=(gable?.15:.11)*K;
       mesh(p,rbox(w,h,d,.012*K),base);
-      mesh(p,new T.PlaneGeometry(w*.94,h*.88),ink,0,-.02*h,d/2+.004);
+      mesh(p,new T.PlaneGeometry(w*.94,h*.88),photo?ink:cartonPrint(it),0,-.02*h,d/2+.004);
       if(gable){
         mesh(p,rbox(w*.998,.092*K,.092*K,.004*K),base,0,h/2).rotation.x=Math.PI/4;
         mesh(p,rbox(w,.025*K,.012*K,.002*K),base,0,h/2+.078*K)
@@ -458,17 +540,27 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     flipMotion=sourceMesh=null;touchPoint=null;current=previous=drag=null;mode='';lastState='';basket=state().player?.basket.slice()||[];
     uniforms.focus.value=0;stage.classList.remove('examining');object.clear()
   }
-  function renderScene(dt,night,focused=false){
+  function renderScene(dt,night,focused=false,walking=false){
+    const target=walking?walkRT:rt;
+    if(uniforms.image.value!==target.texture){
+      (walking?rt:walkRT).setSize(1,1);
+      uniforms.image.value=target.texture;uniforms.depth.value=target.depthTexture;
+    }
+    uniforms.walking.value=walking;
     uniforms.profile.value=state().look;
-    const size=R.getDrawingBufferSize(new T.Vector2()),scale=Math.min(1,Math.sqrt(3200000/(size.x*size.y)));
+    const size=R.getDrawingBufferSize(new T.Vector2()),pixels=size.x*size.y;
+    // Supersample fine print and metal edges on low-DPI displays. Keep
+    // higher-density devices at native resolution within the existing cap.
+    const detail=walking?Math.max(1,Math.min(1.5/R.getPixelRatio(),Math.sqrt(1650000/pixels))):1;
+    const scale=Math.min(focused?.5:detail,Math.sqrt(3200000/pixels));
     const rw=Math.round(size.x*scale),rh=Math.round(size.y*scale);
-    if(rw!==rt.width||rh!==rt.height)rt.setSize(rw,rh);
+    if(rw!==target.width||rh!==target.height)target.setSize(rw,rh);
     uniforms.px.value.set(1/rw,1/rh);uniforms.night.value=night;
     uniforms.focus.value+=((focused?1:0)-uniforms.focus.value)*Math.min(1,dt*10);
     camera.updateMatrixWorld();
     uniforms.vp.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     uniforms.inv.value.copy(uniforms.vp.value).invert();
-    R.setRenderTarget(rt);
+    R.setRenderTarget(target);
     if(!uniforms.depthUnit.value){
       const gl=R.getContext(),bits=gl.getParameter(gl.DEPTH_BITS)||16;
       uniforms.depthUnit.value=1/(2**Math.min(bits,24)-1);
@@ -505,7 +597,7 @@ function createImmersion({R,scene,camera,stage,noise,art,lidArt,rbox,state,surfa
     if(hideSource)lifted.visible=false;
     const onTray=mode==='serve'&&elapsed<.245&&!current.visible;
     if(onTray)current.visible=true;
-    renderScene(dt,night,!!m);
+    renderScene(dt,night,!!m,true);
     if(hideSource)lifted.visible=true;
     if(p.arrested)return;
     if(onTray)current.visible=false;

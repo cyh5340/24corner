@@ -53,6 +53,11 @@ body.walking #shelf-focus.has-product .product-hero em{font:500 24px Georgia,ser
 body.walking #shelf-focus.has-product button{color:#f4e4c7;background:#0a121680;border:1px solid #efd9af75;box-shadow:none;border-radius:2px}
 body.walking #shelf-focus.has-product button.pri{background:#eed5a3;color:#182121}
 body.walking #shelf-focus.has-product button:hover{border-color:white;filter:brightness(1.2)}
+body.walking #stage #shelf-focus:not(.has-product) button{
+  background:#213639;color:#fff6de;border:1px solid #e2c89680;
+  min-width:44px;min-height:44px;box-shadow:none;border-radius:8px
+}
+body.walking #stage #shelf-focus:not(.has-product) button:focus-visible{outline:2px solid #ffe5a3;outline-offset:2px}
 body.walking #shelf-focus:not(.has-product){background:#091216da;border:1px solid #cfb47b80;border-radius:3px}
 body.walking #shelfv{max-width:min(540px,45vw);left:auto;right:18px;bottom:18px;max-height:78vh;border-radius:6px;border-top:3px solid #dbba7e}
 body.walking.bag-open #panel{background:#091419ed;border-radius:4px;border-top:2px solid #e7c384;backdrop-filter:blur(15px)}

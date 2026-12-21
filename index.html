@@ -863,7 +863,7 @@ CATS.filter(c=>c.shelf!==undefined).forEach(cat=>{
     }
   }
   [[-.9,'#c8955a'],[.4,'#b5854b']].forEach(([z,c])=>B(.5,.3,.6,c,rand(-.1,.1),2.17,z,g));
-  B(.95,1.25,.32,'#d7dce0',0,0,1.68,g);B(.92,.24,.02,RED,0,1.27,1.85,g);
+  B(.95,1.25,.32,'#d7dce0',0,0,1.68,g).userData.endPanel=true;B(.92,.24,.02,RED,0,1.27,1.85,g);
   for(let t=0;t<3;t++)for(let k=0;k<4;k++){const it=cat.items[(k+t)%cat.items.length],m=B(.2,.28,.1,it.c,-.33+k*.22,.12+t*.38,1.82,g);m.userData.it=it;m.userData.t=t;m.userData.endcap=true;cat.meshes.push(m)}
   plane(shelfLabel(cat),.96,.24,0,2.3,1.53,0,g).userData.overheadLabel=true;hit(cat,cat.shelf,-1.1,1.1,2.2,3.1);hit(cat,cat.shelf,g.position.z+1.68,.95,1.3,.4).userData.endcap=true;
 });
@@ -1098,17 +1098,33 @@ const EN={'（懶得脫安全帽）':'(too lazy to take the helmet off)','買個
  '付現':'Cash.','嗶悠遊卡':'*beep* Transit card.','LINE Pay':'LINE Pay.','我用 LINE Pay':"I'll use LINE Pay.",'刷卡':'Card.','夾一顆蛋':'Grabbing an egg.','白蘿蔔、米血、甜不辣…':'Radish, rice blood cake, tempura...','夾一根熱狗':'Grabbing a hot dog.'};
 // Walkers share junctions, but each keeps a body-sized space along the whole step.
 const personalSpace=.68;
+// Everyone in a jam waits for everyone else. Whoever gets nowhere for a moment
+// turns a shoulder to squeeze by, and after a few seconds simply walks through.
+const spaceFor=w=>w.stuck>4?0:w.stuck>1.5?.34:personalSpace;
+function trackJam(w,dt,near){
+  if(w.jamX===undefined||Math.hypot(w.x-w.jamX,w.z-w.jamZ)>.5){
+    w.jamX=w.x;w.jamZ=w.z;
+    if(!near.some(o=>Math.hypot(o.x-w.x,o.z-w.z)<personalSpace))w.stuck=0
+  }
+  const before=w.stuck||0;w.stuck=before+dt;
+  // Sidestepping can leave a corner between a customer and the next waypoint.
+  const t=w.path[0];
+  if(before<=1.5&&w.stuck>1.5&&w instanceof Cust&&t.z<7.3&&!los(w,t)){
+    const way=navTo(t.x,t.z,w);
+    if(way.length)w.path.splice(0,1,...way)
+  }
+}
 function pedestrians(){
   return [player,clerk,mate,courier,cop,...customers,...smokers,dogOut.w,dogOut.cart].filter(w=>
     w&&!w.dead&&(w===player||w.g.visible)&&!['ride','ride-in','ride-out'].includes(w.state))
 }
 function clearStep(w,x,z,near){
-  const dx=x-w.x,dz=z-w.z,len=dx*dx+dz*dz;
+  const dx=x-w.x,dz=z-w.z,len=dx*dx+dz*dz,space=spaceFor(w);
   return near.every(o=>{
     const a=o.x-w.x,b=o.z-w.z;
     const t=clamp((a*dx+b*dz)/(len||1),0,1);
     // Allow already crowded spawns to separate.
-    return (a-t*dx)**2+(b-t*dz)**2>=Math.min(personalSpace**2,a*a+b*b)-1e-8
+    return (a-t*dx)**2+(b-t*dz)**2>=Math.min(space**2,a*a+b*b)-1e-8
   })
 }
 function advanceWalker(w,t,s,near){
@@ -1120,7 +1136,7 @@ function advanceWalker(w,t,s,near){
     return s
   }
   // Yield at the shop side of the step, before the stroller reaches the crossing.
-  if(mode==='cust'&&dogOut.cart&&w.state==='leave'&&w.z>=5.15&&w.z<5.55&&t.z>6){
+  if(mode==='cust'&&dogOut.cart&&!(w.stuck>4)&&w.state==='leave'&&w.z>=5.15&&w.z<5.55&&t.z>6){
     const ahead=dogOut.dir*(w.x-dogOut.w.x);
     if(ahead>-.85&&ahead<3.1)return 0
   }
@@ -1191,8 +1207,10 @@ class Walker{
     }
     if(s>0&&this.path.length){
       const near=pedestrians().filter(o=>o!==this&&Math.hypot(o.x-this.x,o.z-this.z)<personalSpace+s+.9);
+      trackJam(this,dt,near);
       while(this.path.length&&s>0)s=advanceWalker(this,this.path[0],s,near)
     }
+    if(!this.path.length){this.stuck=0;this.jamX=undefined}
     const reaction=this.g.userData.reaction;
     let facing=this.face;
     if(reaction){
@@ -2605,11 +2623,12 @@ function updPlayer(dt){const p=player;keyWalk(p);p.step(dt);if(p.basket.length&&
   const P=pco;if(P){if(P.scanned<p.basket.length&&(P.t+=dt)>.45){P.t=0;P.scanned++;(isKey(p.basket[P.scanned-1])?SFX.key:SFX.scan)();if(P.scanned===p.basket.length){clerk.react('total',1.9);clerk.say(`一共 ${pTotal()} 元`,2,`That’s NT$${pTotal()}`);}bump()}
     if(P.ht>0&&(P.ht-=dt)<=0){P.ht=0;P.heated=true;SFX.ding();bump()}}
   if(crew()&&!(queue.length&&crew()===clerk)){const c=CATS.find(c=>c.stock/c.max<.25);if(c)restock(c)}}
+function basketImage(it){return (walkView.active&&walkView.packImage(it))||it.img||(it.img=art(it))}
 function renderBasket(){const el=$('#basket');document.body.classList.toggle('ckout',!!(player&&pco));if(!player)return;const B=player.basket,P=pco;let h='';
   if(P){const done=P.scanned>=B.length,bento=B.some(it=>it.h),t=pTotal(),opt=(k,val,label)=>`<button data-o="${k}" data-v="${val}" class="${P[k]===val?'on':''}">${label}</button>`;
     h+=`<div class="say">店員：「${done?`這樣一共 NT$${t}`:'幫您結帳喔～'}」<small>${done?'Ask for anything you need, or just pay.':'Scanning your items…'}</small></div>`;
     if(player.invoiceClaim==='printed')h+='<button class="pri" data-o="redeem-invoice">出示證明聯，領 NT$200 · Redeem prize</button>';
-    h+=B.map((it,i)=>`<div class="line"><img class="thumb" alt="" src="${it.img||(it.img=art(it))}"><span class="n">${it.n}</span><span class="p">${i<P.scanned?'NT$'+it.p:'…'}</span></div>`).join('');
+    h+=B.map((it,i)=>`<div class="line"><img class="thumb" alt="" src="${basketImage(it)}"><span class="n">${it.n}</span><span class="p">${i<P.scanned?'NT$'+it.p:'…'}</span></div>`).join('');
     if(done&&comboOff(B))h+=`<div class="line"><span class="n">早餐組合價 <small>Breakfast combo</small></span><span class="p">−NT$${comboOff(B)}</span></div>`;
     const nU=B.filter(needU).length;if(nU)h+=`<div class="row">餐具 Chopsticks ${opt('chop','y','要 Yes +'+nU)}${opt('chop','n','不用 No')}</div>`; // ask any time, even while scanning
     if(done){if(bento)h+=`<div class="row">微波 Microwave ${opt('heat','y',P.ht>0?'微波中… Heating':P.heated?(B.some(it=>it.k==='bento')?'已微波・附便當提袋':'已微波 Heated'):'幫我微波 Heat it')}${opt('heat','n','不用 No')}</div>`;
@@ -2621,12 +2640,12 @@ function renderBasket(){const el=$('#basket');document.body.classList.toggle('ck
         :`<button class="pri big" data-o="paynow" ${ready?'':'disabled'}>${P.pay?CPAY()[P.pay].n+' 付款 Pay':'選付款方式 Choose how to pay'}</button>`}}
   else if({water:1,filling:1,toseat:1,steep:1,eating:1,reading:1,smoking:1,trash:1,resting:1}[player.state])h=`<p class="idle">${{water:'走去熱水機…',filling:'注熱水中…',toseat:'端去座位…',steep:'坐著等泡麵…掀開蓋子看看泡好了沒',eating:'坐在窗邊吃東西 🍜',reading:'坐在窗邊看報紙…',smoking:'抽菸中…',trash:'拿去丟垃圾…',resting:'坐著休息…點地板起身'}[player.state]}<small>${{water:'Heading to the hot water dispenser.',filling:'Filling with hot water.',toseat:'Carrying it to a seat.',steep:'Waiting at the seat for the noodles to steep.',eating:'Eating at the window seat.',reading:'Reading at the window seat.',smoking:'Having a smoke.',trash:'Taking the trash to the bins.',resting:'Resting. Click the floor to get up.'}[player.state]}</small></p>`;
   else if(player.state==='queue')h=`<p class="idle">排隊結帳中…前面還有 ${queue.indexOf(player)} 人<small>Waiting in line.</small></p>`;
-  else{h=B.length?B.map((it,i)=>`<div class="line"><img class="thumb" alt="" src="${it.img||(it.img=art(it))}"><span class="n">${it.n}<small>${PEN[it.n]||''}</small></span><span class="p">NT$${it.p}</span><button data-o="rm" data-v="${i}">放回 Put back</button></div>`).join('')+(comboOff(B)?`<div class="line"><span class="n">早餐組合價 <small>Breakfast combo</small></span><span class="p">−NT$${comboOff(B)}</span></div>`:'')+`<div class="total"><span>小計 Subtotal</span><b>NT$${B.reduce((a,it)=>a+it.p,0)-comboOff(B)}</b></div>`
+  else{h=B.length?B.map((it,i)=>`<div class="line"><img class="thumb" alt="" src="${basketImage(it)}"><span class="n">${it.n}<small>${PEN[it.n]||''}</small></span><span class="p">NT$${it.p}</span><button data-o="rm" data-v="${i}">放回 Put back</button></div>`).join('')+(comboOff(B)?`<div class="line"><span class="n">早餐組合價 <small>Breakfast combo</small></span><span class="p">−NT$${comboOff(B)}</span></div>`:'')+`<div class="total"><span>小計 Subtotal</span><b>NT$${B.reduce((a,it)=>a+it.p,0)-comboOff(B)}</b></div>`
       :'<p class="idle">購物籃是空的。<small>Click a shelf in the store to walk over and browse.</small></p>';
     h+=`<div class="row"><button class="pri" style="flex:1" data-o="queue" ${player.state==='walk'?'':'disabled'}>去結帳 Check out</button><button data-o="leave" ${B.length||player.state!=='walk'?'disabled':''}>離開 Leave</button></div>`;
     if(B.length)h+='<p class="tip">結帳後才能離開喔 · Pay before you leave.</p>';h+=`<p class="tip">錢包現金 NT$${player.wallet.toLocaleString()} · 熱狗、茶葉蛋、關東煮、熱水在櫃台旁的熱食櫃；ibon、印表機在門口右邊，ATM 在飲料櫃旁，都可以點。<small style="display:block">Cash NT$${player.wallet.toLocaleString()} · Hot dogs, tea eggs, oden and hot water are next to the register. ibon and the printer are right of the door, the ATM by the drinks. Click any of them.</small></p>`}
   if(player.state==='queue')h+='<button data-o="cancelqueue">繼續逛店 · Return to shopping</button>';
-  if(player.owned.length)h+='<h2 style="margin-top:14px">你買的<small>Your stuff</small></h2>'+player.owned.map((o,i)=>`<div class="line"><img class="thumb" alt="" src="${o.it.img||(o.it.img=art(o.it))}"><span class="n">${o.it.n}${o.sling?'<small>附隔熱提袋 · Heat-safe carrier</small>':''}${o.chop===false?'<small>沒有餐具 No chopsticks</small>':''}</span>${o.chop===false&&!player.basket.some(it=>it.k==='chop')?`<button data-o="buy-chopsticks" ${player.state==='walk'?'':'disabled'}>拿筷子 +1</button>`:''}${o.st==='packed'?'<small>已購買 · Purchased</small>':o.st==='dry'?`<button data-o="water" data-v="${i}" ${player.state==='walk'?'':'disabled'}>加熱水 Hot water</button>`:o.st==='soak'?`<span class="p">泡著… Steeping ${Math.ceil(o.t)}s</span>`:o.st==='cig'?`<span class="p">剩 ${o.n} 根</span><button data-o="smoke" data-v="${i}" ${player.state==='walk'?'':'disabled'}>抽一根 Smoke</button>`:o.st==='drink'?`<button data-o="sip" data-v="${i}" ${player.state==='leaving'?'disabled':''}>喝一口 Sip</button>`:`<button class="pri" data-o="eat" data-v="${i}" ${player.state==='walk'||player.state==='floorsit'?'':'disabled'}>${walkView.active&&!seats.includes(null)?(o.read?'看報紙 Read':'站著吃 Eat here'):o.read?'坐下來看 Sit & read':'坐下來吃 Sit & eat'}</button>`}</div>`).join('');
+  if(player.owned.length)h+='<h2 style="margin-top:14px">你買的<small>Your stuff</small></h2>'+player.owned.map((o,i)=>`<div class="line"><img class="thumb" alt="" src="${basketImage(o.it)}"><span class="n">${o.it.n}${o.sling?'<small>附隔熱提袋 · Heat-safe carrier</small>':''}${o.chop===false?'<small>沒有餐具 No chopsticks</small>':''}</span>${o.chop===false&&!player.basket.some(it=>it.k==='chop')?`<button data-o="buy-chopsticks" ${player.state==='walk'?'':'disabled'}>拿筷子 +1</button>`:''}${o.st==='packed'?'<small>已購買 · Purchased</small>':o.st==='dry'?`<button data-o="water" data-v="${i}" ${player.state==='walk'?'':'disabled'}>加熱水 Hot water</button>`:o.st==='soak'?`<span class="p">泡著… Steeping ${Math.ceil(o.t)}s</span>`:o.st==='cig'?`<span class="p">剩 ${o.n} 根</span><button data-o="smoke" data-v="${i}" ${player.state==='walk'?'':'disabled'}>抽一根 Smoke</button>`:o.st==='drink'?`<button data-o="sip" data-v="${i}" ${player.state==='leaving'?'disabled':''}>喝一口 Sip</button>`:`<button class="pri" data-o="eat" data-v="${i}" ${player.state==='walk'||player.state==='floorsit'?'':'disabled'}>${walkView.active&&!seats.includes(null)?(o.read?'看報紙 Read':'站著吃 Eat here'):o.read?'坐下來看 Sit & read':'坐下來吃 Sit & eat'}</button>`}</div>`).join('');
   if(receipts.length)h+='<h2 style="margin-top:14px">發票<small>Receipts</small></h2>'+receipts.map(r=>`<div class="say">${r.inv} · NT$${r.total}<small>${r.items.join('、')} · ${r.pay}</small></div>`).join('');
   if(h!==basK){basK=h;el.innerHTML=h}}
 $('#basket').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!player||!running)return;const o=b.dataset.o,val=b.dataset.v,P=pco;
@@ -2876,7 +2895,7 @@ function startShift(md){paused=false;
   if(shelfFocus||viewBeforeShelf)leaveShelfFocus();
   const mem=md.startsWith('cust-')?MEM[md.slice(5)]:null;mode=mem?'cust':md==='challenge'?'challenge':'store';reset(mem?mem.sh:md==='challenge'?'night':md);document.body.classList.toggle('custmode',mode==='cust');document.body.classList.toggle('challenge-mode',mode==='challenge');$('#overlay').classList.add('hide');running=true;
   if(mode==='challenge'){challengeDate=taipeiDay();challengeTime=0;challengeNext=0;challengeLineup=challengeRoster();gmin=24*60+137;END=gmin+CHALLENGE_SECONDS;gangDone=true;truckAt=Infinity;orderT=Infinity;$('#seconds-left').textContent='90s';syncStartUI();toast('02:17 半夜尖峰！90 秒內服務客人 · Midnight rush: serve as many customers as you can');return}
-  if(mode==='cust'){startMemory(md.slice(5));syncStartUI();if(immersive){player.path=[];player.x=5.55;player.z=7.21}walkView.set(immersive);if(!immersive)toast('你是客人！點地板走路，點貨架逛逛 · Tap the floor to walk, then tap a shelf to browse');return}
+  if(mode==='cust'){startMemory(md.slice(5));syncStartUI();if(immersive){player.path=[];player.x=5.55;player.z=7.86}walkView.set(immersive);if(!immersive)toast('你是客人！點地板走路，點貨架逛逛 · Tap the floor to walk, then tap a shelf to browse');return}
   syncStartUI();toast(shift==='day'?'早安！07:00 開店了 · Good morning, the store is open':'19:00 晚班交接，辛苦了 · Night shift starts')}
 function syncStartUI(){updSky();updHud();updateObjective()}
 
@@ -2915,7 +2934,7 @@ function lightBox(parent,x,z,word,ink,bg,pixel=false){
 }
 lightBox(sets[1],-6.7,5.55,'夜未眠','#ff93c2','#491943');
 lightBox(sets[2],-6.7,5.55,'營業中','#51fff1','#321443',true);
-for(const x of [-6.65,3.58,6.92]){
+for(const x of [-6.65,6.92]){ // none at 3.58: that is the top of the wheelchair ramp
   C(.29,.2,.45,'#cb7049',x,0,5.53,sets[0]).userData.fp='pot';C(.32,.31,.09,'#ffb76e',x,.4,5.53,sets[0]).userData.fp='hide';
   C(.283,.28,.02,'#32291f',x,.49,5.53,sets[0]).userData.fp='hide';
   for(let i=0;i<23;i++){
@@ -2955,7 +2974,7 @@ function applyArt(){
 $('#ocard .sub').after(stylePicker());$('#view-controls').append(stylePicker());
 applyArt();
 
-const walkView=createWalkView({counter:{screens,IBON,enter:()=>goTo(5.36,3.42,()=>{}),pJoinQ,leaveVisit,standFloor,doorL,doorR,walk,road,oldFood,dryCup,waterDone,SELF:{...SELF,water:{spot:wsp('water'),n:'熱水器'}},EGGS,EGG_N,ODEN,DOGS,ODCAP,SACK_CAP,bagged,toast,spotAct,goSpot},scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,tex,packTex,CATS,resize,interactCanvas,updateHover,noise,gy,selfMenu,art,lidArt,rbox,
+const walkView=createWalkView({walkers:pedestrians,coolerDoors:DOORS,counter:{screens,IBON,registerTotal:()=>pco&&pco.scanned>=player.basket.length?pTotal():null,enter:()=>{goTo(5.36,3.42,()=>{});if(player.goal)player.goal.entry=true},pJoinQ,leaveVisit,standFloor,doorL,doorR,walk,road,oldFood,dryCup,waterDone,SELF:{...SELF,water:{spot:wsp('water'),n:'熱水器'}},EGGS,EGG_N,ODEN,DOGS,ODCAP,SACK_CAP,bagged,toast,spotAct,goSpot},scene,stage,canvas,R,hemi,sun,LAMPS,sky,floor,tex,packTex,CATS,resize,interactCanvas,updateHover,noise,gy,selfMenu,art,lidArt,rbox,
   state:()=>({player,cop,running,mode,night,look,pco,shelfFocus,paid:receipts.length>0,reduced:reducedMotion.matches})});
 /* ---------- loop ---------- */
 let last=performance.now(),lastVer=-1,slow=0,door=0;

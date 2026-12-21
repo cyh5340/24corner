@@ -27,6 +27,12 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
   scene.traverse(o=>{
     if(!o.isMesh)return;
     if(o.userData.overheadLabel)o.layers.set(SHOP_MAP);
+    // Recess the endcap backing behind the real bowls and cartons.
+    if(o.userData.endPanel){
+      const panel=rbox(.95,1.25,.16,.016).clone().translate(0,0,-.08);
+      o.layers.set(SHOP_MAP);
+      mesh(o,panel,o.material,0,0,0).layers.set(SHOP_EYE)
+    }
     const mat=Array.isArray(o.material)?o.material.map(finish):finish(o.material);
     if(mat!==o.material)replace(o,'material',mat)
   });
@@ -89,7 +95,7 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
       if(r>1.4){g.fillStyle='#cde5ff1c';g.fillRect(x,y,.55,Math.random()*40)}
     }
   });
-  const mist=new T.MeshBasicMaterial({map:dirt,transparent:true,opacity:.68,depthWrite:false,side:T.DoubleSide});
+  const mist=new T.MeshBasicMaterial({map:dirt,transparent:true,opacity:.36,depthWrite:false,side:T.DoubleSide});
   const windowStart=dressings.children.length;
   for(let i=0;i<6;i++)mesh(dressings,new T.PlaneGeometry(1.77,2.2),mist,-6.02+i*1.785,1.5,5.084);
   for(let i=0;i<5;i++)mesh(dressings,new T.PlaneGeometry(1.95,2.2),mist,7.484,1.5,-4+i*2).rotation.y=-PI/2;
@@ -161,6 +167,9 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
   const span=new T.Box3(),extent=new T.Vector3(),centre=new T.Vector3(),zero=new T.Matrix4().makeScale(0,0,0);
   function shelve(cat,m){
     const {it,side}=m.userData,{box}=stock(it),size=box.getSize(new T.Vector3()),cooler=cat.id==='drink';
+    // The first frame can be a close-up. Resolve the rack's world transform
+    // before measuring any of its stocked facings, even if it hasn't drawn yet.
+    m.updateWorldMatrix(true,true);
     span.setFromObject(m).getSize(extent);span.getCenter(centre);
     const s=Math.min((side?extent.z:extent.x)*.95/size.x,.29/size.y),d=size.z*s,h=size.y*s;
     const stack=it.k==='cup'||it.k==='bowl'||it.tin?Math.max(1,Math.min(3,Math.floor(.31/h))):1; // boards leave .32 m between tiers
@@ -360,13 +369,39 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
       mesh(dressings,cupLip,rimPaper,-6.61,1.093+j*.023,z).rotation.x=PI/2
     }
   }
-  const panel=tex(512,192,g=>{
+  const mapPanel=tex(512,192,g=>{
     g.fillStyle='#0b2225';g.fillRect(0,0,512,192);g.fillStyle='#95e8cc';
     g.font='bold 37px monospace';g.fillText('CORNER 24   /   01',28,53);
     g.fillRect(28,73,455,3);g.font='bold 56px monospace';g.fillText('歡迎光臨',28,149);
     g.font='24px monospace';g.fillText('WELCOME',365,148)
   });
+  const welcome=mesh(dressings,new T.PlaneGeometry(.36,.133),new T.MeshBasicMaterial({map:mapPanel}),-4.794,1.184,1.2);
+  welcome.rotation.y=PI/2;welcome.layers.set(SHOP_MAP);
+  const scannerStart=dressings.children.length;
+  // The customer-facing display follows optional add-ons, discounts and bag fees.
+  let total=null;
+  const panel=tex(512,192,g=>{
+    g.fillStyle='#0b2225';g.fillRect(0,0,512,192);g.fillStyle='#95e8cc';
+    g.font='bold 37px monospace';g.fillText('CORNER 24   /   01',28,53);
+    g.fillRect(28,73,455,3);
+    g.font='bold 56px monospace';g.fillText(total===null?'歡迎光臨':'NT$ '+total,28,149,308);
+    g.font='24px monospace';g.fillText(total===null?'WELCOME':'TOTAL',365,148);
+    g.fillStyle='#04151b38';for(let y=0;y<192;y+=4)g.fillRect(0,y,512,1)
+  });
+  box(dressings,black,-4.798,1.184,1.2,.006,.15,.377);
+  box(dressings,metal,-4.797,1.104,1.2,.004,.004,.36);
+  box(dressings,black,-5.015,1.291,1.187,.355,.006,.312);
+  box(dressings,metal,-5.015,1.294,1.187,.32,.004,.29);
+  const scanBed=tex(512,440,(g,w,h)=>{
+    const glass=g.createLinearGradient(0,0,w,h);
+    for(const [stop,color] of [[0,'#101414'],[.24,'#274249'],[.28,'#36484c'],[.56,'#101b20'],[1,'#152022']])glass.addColorStop(stop,color);
+    g.fillStyle=glass;g.fillRect(0,0,w,h);
+    g.shadowBlur=24;g.shadowColor='#ff2a29';g.fillStyle='#ed5147';g.fillRect(42,227,428,4);
+    g.shadowBlur=0;g.fillStyle='#d3d3ce';g.font='bold 20px Arial';g.fillText('C24   •   SCAN',30,402)
+  });
+  mesh(dressings,new T.PlaneGeometry(.268,.295),new T.MeshBasicMaterial({map:scanBed}),-5.015,1.297,1.187).rotation.set(-PI/2,PI/2,0,'YXZ');
   mesh(dressings,new T.PlaneGeometry(.36,.133),new T.MeshBasicMaterial({map:panel}),-4.794,1.184,1.2).rotation.y=PI/2;
+  for(const o of dressings.children.slice(scannerStart))o.layers.set(SHOP_EYE);
   // The glass reflects the opposite facade along the camera ray, with a
   // much weaker reflection of the ceiling lights when viewed from indoors.
   const glazing=new T.ShaderMaterial({
@@ -406,6 +441,40 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
   }
   for(const door of [counter.doorL,counter.doorR]){
     replace(door,'material',glazing);
+  }
+  // Brushed-aluminium cap, automatic door sensor and the illuminated shop band.
+  const band=tex(2048,128,(g,w,h)=>{
+    const fade=g.createLinearGradient(0,0,0,h);
+    for(const [t,c] of [[0,'#024c48'],[.11,'#048577'],[.36,'#0baf99'],[.73,'#088c7e'],[.74,'#fff4bd'],[.82,'#fffce2'],[.83,'#ffcc59'],[1,'#ff9c23']])fade.addColorStop(t,c);
+    g.fillStyle=fade;g.fillRect(0,0,w,h);
+    for(let i=0;i<12;i++){
+      const x=Math.round(i*w/12);
+      g.fillStyle='#172c3170';g.fillRect(x,0,2,h);
+      g.fillStyle='#fff3';g.fillRect(x+2,0,1,h);
+      const gleam=g.createRadialGradient(x+82,48,1,x+82,48,95);
+      gleam.addColorStop(0,'#ffffe429');gleam.addColorStop(1,'#f4fffe00');
+      g.fillStyle=gleam;g.fillRect(x,0,174,h)
+    }
+  });
+  box(dressings,metal,.25,3.12,5,14.65,.74,.25);
+  mesh(dressings,new T.PlaneGeometry(14.61,.682),new T.MeshBasicMaterial({map:band}),.25,3.12,5.128);
+  box(dressings,metal,5,3.12,5.14,2.66,.716,.082);
+  const logo=tex(1024,256,(g,w,h)=>{
+    const glow=g.createLinearGradient(0,0,0,h);
+    glow.addColorStop(0,'#06675e');glow.addColorStop(.45,'#149f88');glow.addColorStop(1,'#01695f');
+    g.fillStyle=glow;g.fillRect(0,0,w,h);
+    g.fillStyle='#ffe29c';g.fillRect(0,222,w,20);
+    g.fillStyle='#fffef2';g.font='900 154px Microsoft JhengHei,sans-serif';g.fillText('轉角',45,167);
+    g.font='900 111px Arial,sans-serif';g.fillText('CORNER',382,154,429);
+    g.fillStyle='#ffe193';g.font='900 139px Arial,sans-serif';g.fillText('24',830,160,164)
+  });
+  mesh(dressings,new T.PlaneGeometry(2.62,.68),new T.MeshBasicMaterial({map:logo}),5,3.12,5.183);
+  box(dressings,black,5,2.633,5.123,.236,.065,.044);
+  oval(dressings,black,5,2.61,5.147,.073,.048,.048);
+  box(dressings,led,5.085,2.633,5.15,.009,.006,.004);
+  for(const x of [3.85,6.15]){
+    box(dressings,metal,x,1.31,5.096,.125,2.62,.025);
+    for(const e of [-1,1])box(dressings,black,x+e*.054,1.31,5.11,.005,2.62,.003)
   }
   const street=new T.MeshBasicMaterial({map:maps.street,fog:false});
   const homes=new T.MeshBasicMaterial({map:maps.homes,fog:false});
@@ -538,7 +607,7 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
   const strapCache=new Map();
   let serial=0,shopperIndex=0;
   const fabric=new Map();
-  function personView(g,on){
+  function personView(g,on,frame){
     let rig=people.get(g);
     if(!rig&&!on)return;
     if(!rig){
@@ -776,7 +845,7 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
     rig.shadow.visible=!seated;
     if(rig.actor){
       rig.shadow.position.y=.007;rig.shadow.scale.set(.68,.71,1);
-      rig.actor.pose(rig,time,g);
+      rig.actor.pose(rig,time,g,frame);
       g.userData.faceY=rig.actor.neck.userData.faceY;
       if(rig.smoke)rig.smoke.forEach((p,i)=>{
         const u=(time*.34+i/7)%1;
@@ -816,11 +885,13 @@ function createNightStore({counter,scene,world,CATS,tex,rbox,tile,R,camera,surfa
       else if(g.userData.fp?.kind==='scooter')scooterView(g,on)
     }
   }
-  function tick(dt,night){
+  function tick(dt,night,frame){
     poseDelta=dt;poseTime+=dt;wet.uniforms.dark.value=night;
+    const amount=counter.registerTotal();
+    if(amount!==total){total=amount;panel.redraw()}
     if(!atlasReady)updateAtlas();
     for(const g of scene.children)if(g.visible){
-      if(g.userData.wardrobe)personView(g,true);
+      if(g.userData.wardrobe)personView(g,true,frame);
       else if(g.userData.fp?.kind==='scooter')scooterView(g,true)
     }
   }

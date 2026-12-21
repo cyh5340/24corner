@@ -192,7 +192,7 @@ function freshPackages(T,items,tex,rbox){
       tag(.083,0,-.01,.13);
       box(.02,.033,.003,paint(accent),.117,-.01,.127)
     }
-    const pkg={g,w,tilt};cache.set(it,pkg);return pkg
+    const pkg={g,w,tilt,print:img.map};cache.set(it,pkg);return pkg
   }
   return make
 }
